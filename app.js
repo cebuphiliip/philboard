@@ -313,8 +313,8 @@
      ·산 위(rcMtn)·시라오(rcSirao) — '자동'이면 장소 낱말로 판정·결제 방식(rcPay)·영어 메모(rcEn)·특이사항(e.note).
      결제 방식: 사장님이 업체에 결제(기본) = 손님가 달러(예약 시 결제, 원장 261104-29 사전결제) / 손님이 업체에 직접 결제 = 넷가 페소 그대로(수익 0, 지인·가족용).
      손님 요금은 시라오만 가도 산 위 10 + 시라오 10달러(원장 261118-63).
-     넷가는 업체별 넷가 묶음 shop.rentNet(내부 자료, 로그인해야 열림) — 지금은 다이다쉬 2026 공식 요금표(원장 261129-02·06·07): 시내 시간제는 기본 2시간 + 초과,
-     10시간 이상이면 그것과 10시간 요금 + 초과 중 더 싼 쪽 · 산 위(탑스·마운틴뷰·부사이 등) 그 차 1시간 · 시라오 500페소(시라오만이면 500만) · 왕복 고정 요금(요금 종류 rcTrip)은 손님가 = 넷가 + 1,000페소, 사장님 결제면 예약 때 원화로 */
+     넷가는 업체별 넷가 묶음 shop.rentNet(내부 자료, 로그인해야 열림 — 업체 이름·금액은 data/shops.js 머리말과 rentNet 에만 적는다. 이 파일은 공개 저장소에 그대로 올라간다).
+     시내 시간제는 기본 시간 + 초과(10시간 요금이 있는 업체는 더 싼 쪽) · 산 위·시라오는 rcHillNet · 왕복 고정 요금(요금 종류 rcTrip — 고른 업체가 가진 코스만)은 손님가 = 넷가 + tripAdd, 사장님 결제면 예약 때 원화로 */
   var RC_PAY = ["사장님이 업체에 결제(투윙스 요금)", "손님이 업체에 직접 결제(넷가 · 지인·가족용)"], RC_AUTO = "자동", RC_HAUTO = "자동(출발~도착 시각)", RC_CITY = "시내(시간제)";
   var MON_EN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], DOW_EN = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
   function rcDefaults() { return { rcPay: RC_PAY[0], rcTrip: RC_CITY, rcVendor: "", rcCar: "", rcCars: "1대", rcAdults: "", rcKids: "0명", rcStops: "", rcArrive: "", rcHours: RC_HAUTO, rcMtn: RC_AUTO, rcSirao: RC_AUTO, rcEn: "" }; }
@@ -328,13 +328,28 @@
     var vs = rcVendors(shop), pick = function (f) { return vs.filter(f)[0]; };
     return pick(function (v) { return e.rcVendor && (v.name === e.rcVendor || v.id === e.rcVendor); }) || pick(function (v) { return v.id === (shop.rentNet || {}).use; }) || vs[0] || null;
   }
-  /* 시내 시간제 넷가(차 1대): 기본 2시간 + 1시간 초과마다. 10시간 이상이면 10시간 요금 + 초과와 비교해 더 싼 쪽(사장님 확정 — 원장 261129-07 ①).
-     다이다쉬는 밴·이노바는 늘 시간 계산이 더 싸고 프리미엄은 같다 — 10시간 요금이 더 싼 업체가 들어오면 그때 10시간 요금으로 계산된다 */
+  /* 업체가 가진 왕복 코스(업체 넷가 trips 순서 = 그 업체 요금표 순서). 업체를 모르면(로그인 전) 전체 목록 */
+  /* 편도(업체 넷가 oneway — 그 업체를 골랐을 때만 '요금 종류'에 '편도: 구간'). 손님가는 그 차 2시간 기본요금, 넷가는 업체 편도 요금(원장 261129-48 ②·261129-56) */
+  var RC_OW = "편도: ";
+  function rcOneways(vn) { return ((vn && vn.oneway) || []).map(function (o) { return { name: RC_OW + o[0], place: o[0], net: o[1] || {}, en: o[2] || "", memo: o[3] || "" }; }); }
+  function rcTripsOf(shop, vn) { var all = shop.trips || []; if (!vn) return all; return Object.keys(vn.trips || {}).map(function (k) { return all.filter(function (t) { return t[0] === k; })[0]; }).filter(Boolean); }
+  /* 시내 시간제 넷가(차 1대): 기본 2시간 + 1시간 초과마다. 10시간 요금(dayHrs)이 있는 업체는 10시간 이상이면 10시간 요금 + 초과와 비교해 더 싼 쪽(사장님 확정 — 원장 261129-07 ①) */
   function rcCityNet(vn, car, hrs) {
     var c = vn && vn.cars && car ? vn.cars[car] : null; if (!c || !hrs) return null;
     var bh = vn.baseHrs || 2, h = { amt: c.base + Math.max(0, hrs - bh) * c.hr, day: false, from: bh, fromAmt: c.base, ex: Math.max(0, hrs - bh), hr: c.hr };
     if (vn.dayHrs && c.day && hrs >= vn.dayHrs) { var d = { amt: c.day + (hrs - vn.dayHrs) * c.hr, day: true, from: vn.dayHrs, fromAmt: c.day, ex: hrs - vn.dayHrs, hr: c.hr }; if (d.amt < h.amt) return d; }
     return h;
+  }
+  /* 산 위·시라오 넷가(차 1대) → { mtn, sir, spot } — 두 줄을 더하면 그 업체 요금표 금액이 되게 나눈다.
+     산 위 = mtn(차종별 금액)이 있으면 그 금액, 없으면 그 차 mtnHrs 시간 · spots(요금표에 따로 값이 있는 산 위 장소)에 걸리면 그 금액(더 큰 쪽)
+     시라오만 = sirao · 산 위 + 시라오 = siraoMtn 이 있으면 그 합계(시라오 줄 = 합계 − 산 위), 없으면 산 위 + sirao */
+  function rcHillNet(vn, car, mtnOn, sirOn, place) {
+    var c = vn && vn.cars && car ? vn.cars[car] : null; if (!c) return { mtn: 0, sir: 0, spot: null };
+    var A = function (v) { return v && typeof v === "object" ? v[car] || 0 : v || 0; };
+    var m = vn.mtn ? A(vn.mtn) : (vn.mtnHrs || 1) * c.hr, spot = (vn.spots || []).filter(function (sp) { return mtnOn && new RegExp(sp[0], "i").test(place || ""); })[0] || null;
+    if (spot) m = Math.max(m, A(spot[1]));
+    if (mtnOn && sirOn && vn.siraoMtn) return { mtn: m, sir: Math.max(0, A(vn.siraoMtn) - m), spot: spot };
+    return { mtn: mtnOn ? m : 0, sir: sirOn ? A(vn.sirao) : 0, spot: spot };
   }
   function rcStops(e) { return String(e.rcStops || "").split(/\s*(?:[,，、\/\n]|→|->|>)\s*/).map(function (x) { return x.trim(); }).filter(Boolean); }
   /* '감'·'안 감'은 그대로, '자동'(또는 빈칸)은 출발·들를 곳·도착 장소 낱말로 판정 */
@@ -347,7 +362,8 @@
   function rcInfo(e) {
     var shop = shopById(e.shopId), ad = parseInt(e.rcAdults, 10) || 0, kd = parseInt(e.rcKids, 10) || 0, dep = hm(e.time), arr = hm(e.rcArrive);
     var span = dep != null && arr != null ? (arr - dep <= 0 ? arr - dep + 1440 : arr - dep) : null, manual = parseInt(e.rcHours, 10) || 0; // 도착이 출발보다 이르면 다음 날 도착
-    return { shop: shop, car: rcCar(shop, e), trip: rcTrip(shop, e), vendor: rcVendor(shop, e), cars: Math.max(1, parseInt(e.rcCars, 10) || 1), adults: ad, kids: kd, pax: ad + kd, dep: dep, arr: arr, span: span, manual: manual,
+    var vn = rcVendor(shop, e), isOw = String(e.rcTrip || "").indexOf(RC_OW) === 0, ow = isOw ? rcOneways(vn).filter(function (o) { return o.name === e.rcTrip; })[0] || null : null;
+    return { shop: shop, car: rcCar(shop, e), trip: rcTrip(shop, e), vendor: vn, ow: ow, owMiss: isOw && !ow, cars: Math.max(1, parseInt(e.rcCars, 10) || 1), adults: ad, kids: kd, pax: ad + kd, dep: dep, arr: arr, span: span, manual: manual,
       hrs: manual || (span != null ? Math.max(2, Math.ceil(span / 60)) : 0), mtn: rcAuto(e.rcMtn, shop.mtnWords, e), sir: rcAuto(e.rcSirao, shop.siraoWords, e), guest: rcGuest(e), stops: rcStops(e) };
   }
   function spanKo(m) { return Math.floor(m / 60) + "시간" + (m % 60 ? " " + (m % 60) + "분" : ""); }
@@ -356,8 +372,9 @@
     var W = function (t, hard) { if (!r.warns.some(function (w) { return w.t === t; })) r.warns.push({ t: t, hard: !!hard }); }, N = function (t) { if (t && r.notes.indexOf(t) < 0) r.notes.push(t); };
     var L = function (label, short, spv, netv) { var it = { key: "rc" + r.lines.length, label: label, short: short, unit: "대", off: null, sp: spv, net: netv }; r.lines.push({ it: it, n: x.cars }); add(r.sp, spv, x.cars); add(r.net, netv, x.cars); };
     var base = x.car ? rcItem(shop, x.car[0]) : null, hr = x.car ? rcItem(shop, x.car[4]) : null, mt = x.car ? rcItem(shop, x.car[5]) : null, sr = rcItem(shop, "sirao");
-    var vn = x.vendor, vc = vn && x.car && vn.cars ? vn.cars[x.car[0]] : null, cn = rcCityNet(vn, x.car && x.car[0], x.hrs); r.rcNet = cn;
-    var mtnNet = vc ? (vn.mtnHrs || 1) * vc.hr : 0, sirNet = vn ? vn.sirao || 0 : 0, tripNet = x.trip && vn && x.car ? ((vn.trips || {})[x.trip[0]] || {})[x.car[0]] || 0 : 0;
+    var vn = x.vendor, cn = rcCityNet(vn, x.car && x.car[0], x.hrs); r.rcNet = cn;
+    var hill = rcHillNet(vn, x.car && x.car[0], x.mtn.on, x.sir.on, [e.pickup, e.drop, e.rcStops].join(" / ")); r.rcHill = hill;
+    var tripNet = x.trip && vn && x.car ? ((vn.trips || {})[x.trip[0]] || {})[x.car[0]] || 0 : 0;
     if (x.trip) { // 왕복 고정 요금 — 손님가 = 넷가 + tripAdd(1,000페소), 사장님 결제면 예약 때 원화로(원장 261129-07 ③·261129-06)
       if (!x.car || !tripNet) r.noPrice = true;
       else if (x.guest) {
@@ -368,21 +385,34 @@
         r.allPrepay = true; // 페소 요금을 예약 때 원화로 전액(비원레스토랑과 같은 꼴)
       }
       if (x.mtn.on || x.sir.on) W("왕복 고정 요금에는 산 위·시라오 추가를 넣지 않았습니다 — 함께 들르면 업체에 금액을 확인하세요.", false);
-      if (vn && x.car && !tripNet) W(vn.name + " 요금표에 '" + x.trip[1] + "' " + x.car[1] + " 요금이 없습니다 — 업체에 금액을 확인하세요.", true);
+      if (vn && x.car && !tripNet) {
+        var oth = rcVendors(shop).filter(function (v) { return v.id !== vn.id && ((v.trips || {})[x.trip[0]] || {})[x.car[0]]; }).map(function (v) { return v.name; });
+        W(vn.name + " 요금표에 '" + x.trip[1] + "' " + x.car[1] + " 요금이 없습니다 — 업체에 금액을 확인하세요." + (oth.length ? " (이 코스·차종 요금이 있는 업체: " + oth.join("·") + ")" : ""), true);
+      }
+    } else if (x.ow || x.owMiss) { // 편도 — 손님가는 그 차 2시간 기본요금(달러, 예약 시 결제), 넷가는 업체 편도 요금(원장 261129-48 ②·261129-56)
+      var owNet = x.ow && x.car ? x.ow.net[x.car[0]] || 0 : 0;
+      if (!x.car || !owNet) r.noPrice = true;
+      else if (x.guest) {
+        L(x.car[1] + " 편도 (" + x.ow.place + ")", x.car[1] + " 편도", { on: owNet }, { on: owNet });
+        N("요금은 이용 당일 기사님께 페소로 직접 결제해 주세요.");
+      } else L(x.car[1] + " 편도 (" + x.ow.place + ")", x.car[1] + " 편도", { pre: base.sp.pre }, { on: owNet });
+      if (x.mtn.on || x.sir.on) W("편도 요금에는 산 위·시라오 추가를 넣지 않았습니다 — 들르면 업체에 금액을 확인하세요.", false);
+      if (x.owMiss) W((vn ? vn.name + " 요금표에" : "고른 업체에") + " '" + e.rcTrip + "' 요금이 없습니다 — 렌트카 업체나 요금 종류를 다시 고르세요.", true);
+      else if (vn && x.car && !owNet) W(vn.name + " 요금표에 '" + x.ow.name + "' " + x.car[1] + " 요금이 없습니다 — 업체에 금액을 확인하세요.", true);
     } else if (!x.car || !x.hrs || (x.guest && !cn)) r.noPrice = true;
     else if (x.guest) { // 손님 직접 결제: 업체 넷가(페소) 그대로 — 현장결제·수익 0
       L(x.car[1] + " " + x.hrs + "시간 (" + (cn.day ? cn.from + "시간 요금 " : "기본 " + cn.from + "시간 ") + peso(cn.fromAmt) + (cn.ex ? " + 추가 " + cn.ex + "시간 × " + peso(cn.hr) : "") + ")", x.car[1] + " " + x.hrs + "시간", { on: cn.amt }, { on: cn.amt });
-      /* 산 위(탑스·마운틴뷰·부사이 등)는 그 차 1시간, 시라오는 500페소 — 시라오만 가면 500페소만(다이다쉬 2026, 원장 261129-07 ②) */
-      if (x.mtn.on) L("산 위(탑스·마운틴뷰·부사이 등) " + (vn.mtnHrs || 1) + "시간 추가", "산 위", { on: mtnNet }, { on: mtnNet });
-      if (x.sir.on) L("시라오가든 추가", "시라오가든", { on: sirNet }, { on: sirNet });
+      /* 산 위·시라오는 고른 업체 요금표대로(rcHillNet — 시라오만 가면 시라오 몫만, 원장 261129-07 ②·261129-50 ①) */
+      if (x.mtn.on) L(hill.spot ? hill.spot[2] + " 추가" : "산 위(탑스·마운틴뷰·부사이 등) " + (vn.mtn ? "" : (vn.mtnHrs || 1) + "시간 ") + "추가", "산 위", { on: hill.mtn }, { on: hill.mtn });
+      if (x.sir.on) L("시라오가든 추가", "시라오가든", { on: hill.sir }, { on: hill.sir });
       N("요금은 이용 당일 기사님께 페소로 직접 결제해 주세요.");
       N("예정보다 시간이 늘어나면 차량 1대당 1시간마다 " + peso(cn.hr) + "씩 추가됩니다(기사님께 직접).");
     } else { // 사장님이 업체에 결제(지캐시): 손님가 달러, 예약 시 결제
       var ex = Math.max(0, x.hrs - 2);
       L(x.car[1] + " " + x.hrs + "시간 (기본 2시간 " + usd(base.sp.pre) + (ex ? " + 추가 " + ex + "시간 × " + usd(hr.sp.pre) : "") + ")", x.car[1] + " " + x.hrs + "시간", { pre: base.sp.pre + ex * hr.sp.pre }, { on: cn ? cn.amt : 0 });
-      /* 손님가는 시라오만 가도 산 위 10달러(원장 261118-63). 넷가는 탑스 등에 갈 때만 그 차 1시간, 시라오는 500페소(시라오만이면 500만 — 원장 261129-07 ②) */
-      if (x.mtn.on || x.sir.on) L("산 위 이동 추가", "산 위", { pre: mt.sp.pre }, { on: x.mtn.on ? mtnNet : 0 });
-      if (x.sir.on) L("시라오가든 추가", "시라오가든", { pre: sr.sp.pre }, { on: sirNet });
+      /* 손님가는 시라오만 가도 산 위 10달러(원장 261118-63). 넷가는 고른 업체 요금표대로(rcHillNet — 산 위 줄은 탑스 등에 갈 때만) */
+      if (x.mtn.on || x.sir.on) L("산 위 이동 추가", "산 위", { pre: mt.sp.pre }, { on: hill.mtn });
+      if (x.sir.on) L("시라오가든 추가", "시라오가든", { pre: sr.sp.pre }, { on: hill.sir });
       N("예정보다 시간이 늘어나면 차량 1대당 1시간마다 " + usd(hr.sp.pre) + "씩 추가됩니다.");
     }
     N("입장료·톨비·주차비·식사 등 개인 지출은 요금에 포함되지 않습니다."); // 원장 261118-64
@@ -402,12 +432,14 @@
     if (String(e.time || "").trim() && x.dep == null) W("출발 시각 '" + e.time + "'을(를) 읽지 못했습니다 — 12:00처럼 24시간으로 적어 주세요.", true);
     if (String(e.rcArrive || "").trim() && x.arr == null) W("도착 예정 시각 '" + e.rcArrive + "'을(를) 읽지 못했습니다 — 21:00처럼 24시간으로 적어 주세요.", true);
     if (!String(e.time || "").trim()) W("출발 시각이 비었습니다 — 업체 전달폼에 들어가야 합니다.", true);
-    if (!x.hrs && !x.trip) W("이용 시간을 정할 수 없습니다 — 도착 예정 시각을 넣거나 이용 시간을 고르세요(왕복이면 '요금 종류'에서 고르세요).", true);
-    if (x.manual && x.span != null && Math.max(2, Math.ceil(x.span / 60)) !== x.manual) W("이용 시간을 " + x.manual + "시간으로 골랐는데 출발~도착 시각으로는 " + spanKo(x.span) + "입니다 — 맞는지 확인하세요.", false);
+    var fixed = x.trip || x.ow || x.owMiss; // 왕복·편도 = 시간과 상관없는 고정 요금
+    if (!x.hrs && !fixed) W("이용 시간을 정할 수 없습니다 — 도착 예정 시각을 넣거나 이용 시간을 고르세요(왕복이면 '요금 종류'에서 고르세요).", true);
+    if (!fixed && x.manual && x.span != null && Math.max(2, Math.ceil(x.span / 60)) !== x.manual) W("이용 시간을 " + x.manual + "시간으로 골랐는데 출발~도착 시각으로는 " + spanKo(x.span) + "입니다 — 맞는지 확인하세요.", false);
     if (!String(e.pickup || "").trim()) W("출발 장소가 비었습니다 — 업체 전달폼에 들어가야 합니다.", false);
     if (x.car && !vn) W("넷가가 아직 안 열렸습니다(로그인 필요) — 업체 금액" + (x.guest || x.trip ? "을" : "·수익을") + " 계산하지 못했습니다.", !!(x.guest || x.trip));
+    if (hill.spot && !fixed) W(vn.name + " 요금표의 " + hill.spot[2] + " 금액(" + peso(hill.mtn) + ")으로 산 위를 계산했습니다 — 다른 산 위 장소도 함께 들르면 업체에 금액을 확인하세요.", false);
     var src = [e.pickup, e.drop, e.rcStops].join(" / ");
-    (shop.outWords || []).forEach(function (o) { if ((!x.trip || o[2] !== "city") && reHit(o[0], src)) W(o[1], false); }); // "city" = 시내 시간제일 때만(왕복을 고르면 안 냄)
+    (shop.outWords || []).forEach(function (o) { if ((!fixed || o[2] !== "city") && reHit(o[0], src)) W(o[1], false); }); // "city" = 시내 시간제일 때만(왕복·편도를 고르면 안 냄)
     var ko = [e.pickup, e.drop].concat(x.stops).filter(function (p) { return enPlace(p).ko; });
     if (ko.length) W("업체 전달폼(영어)에 한글 장소가 남았습니다: " + ko.join(", ") + " — ④ 업체 전달폼에서 영어로 고쳐 주세요.", false);
     return r;
@@ -435,7 +467,8 @@
       var x = rcInfo(e), en = x.car ? x.car[3] : "van", P = function (t) { return enPlace(t).v; }, out = [];
       out.push("booking " + (x.cars > 1 ? x.cars + " " + en + "s" : en) + " plz");
       out.push("for " + (e.date ? enDate(e.date) : "(date)") + ". " + (x.dep != null ? enTime(x.dep) : e.time || "(time)") + " pick up @ " + (P(e.pickup) || "(pick up place)"));
-      if (x.trip) out.push(x.trip[2]); // 왕복 고정 요금 — 시간 줄 대신 코스(원장 261129-07 ③)
+      if (x.trip) out.push((((x.vendor || {}).trips || {})[x.trip[0]] || {}).en || x.trip[2]); // 왕복 고정 요금 — 시간 줄 대신 코스(원장 261129-07 ③), 업체 요금표 이름(넷가 코스의 en)이 따로 있으면 그것
+      else if (x.ow) out.push("one way" + (x.ow.en ? " (" + x.ow.en + ")" : "")); // 편도(원장 261129-56)
       else if (x.hrs) out.push("open time " + x.hrs + "hours");
       if (x.stops.length) out.push("(estimate itinerary: " + x.stops.map(P).join(", ") + ")");
       if (String(e.drop || "").trim() || x.arr != null) out.push("drop off @ " + (P(e.drop) || "(drop off place)") + (x.arr != null ? " (around " + enTime(x.arr, true) + ")" : ""));
@@ -449,8 +482,8 @@
       var t = "[" + shop.name + " 요금 안내]\n기사님이 운전하는 전용 차량 요금입니다(기사·유류비 포함, 가이드 없음).\n\n"; // 원장 260909-12
       shop.cars.forEach(function (c) { var b = rcItem(shop, c[0]), h = rcItem(shop, c[4]); t += "· " + c[1] + ": 기본 2시간 " + usd(b.sp.pre) + ", 1시간 추가마다 " + usd(h.sp.pre) + "\n"; });
       t += "\n· 막탄·만다우에·세부시티 안은 추가 요금이 없습니다.\n· 산 위(탑스·레아 신전 등)로 올라가면 차량 1대당 " + usd(rcItem(shop, "mtn").sp.pre) + "가 붙고, 시라오가든에 가면 " + usd(rcItem(shop, "sirao").sp.pre) + "가 한 번 더 붙습니다(시라오만 가도 " + usd(rcItem(shop, "mtn").sp.pre + rcItem(shop, "sirao").sp.pre) + ").\n";
-      /* 시외 왕복 고정 요금(차량 1대) — 손님가 = 넷가 + 1,000페소라 넷가가 열려야(로그인) 나온다(원장 261129-07 ③·261129-06) */
-      var vn = rcVendor(shop, {}), tl = vn ? (shop.trips || []).map(function (tr) { return "  - " + tr[1] + ": " + shop.cars.map(function (c) { var n = ((vn.trips || {})[tr[0]] || {})[c[0]]; return n ? c[1].replace(/\s*\(.*\)$/, "") + " " + peso(n + (vn.tripAdd || 0)) : ""; }).filter(Boolean).join(" / "); }).filter(function (l) { return /페소/.test(l); }) : [];
+      /* 시외 왕복 고정 요금(차량 1대) — 기본 업체 코스만. 손님가 = 넷가 + tripAdd 라 넷가가 열려야(로그인) 나온다(원장 261129-07 ③·261129-06) */
+      var vn = rcVendor(shop, {}), tl = vn ? rcTripsOf(shop, vn).map(function (tr) { return "  - " + tr[1] + ": " + shop.cars.map(function (c) { var n = ((vn.trips || {})[tr[0]] || {})[c[0]]; return n ? c[1].replace(/\s*\(.*\)$/, "") + " " + peso(n + (vn.tripAdd || 0)) : ""; }).filter(Boolean).join(" / "); }).filter(function (l) { return /페소/.test(l); }) : [];
       t += tl.length ? "· 시외 왕복은 차량 1대 고정 요금이며, 예약 때 원화로 결제합니다(1페소 = " + state.rate + "원 기준).\n" + tl.join("\n") + "\n· 그 밖의 시외는 상담 때 안내해 드립니다.\n" : "· 그 밖의 지역(시외)은 상담 때 안내해 드립니다.\n";
       t += "\n※ 입장료·톨비·주차비·식사 등 개인 지출은 포함되지 않습니다.\n※ " + D.priceDate + " 기준 요금이며, 금액은 상담을 진행할 때 한 번 더 확인해 드립니다.";
       return t;
@@ -460,7 +493,7 @@
       var x = rcInfo(e), r = Calc.entry(e), trip = [String(e.pickup || "").trim()].concat(x.stops, [String(e.drop || "").trim()]).filter(Boolean).join(" → ");
       var t = "★ " + shop.name + " 예약이 완료되었습니다.\n";
       t += "· 일정: " + [e.date ? dateKo(e.date).replace(/^\d{4}년 /, "") : "", String(e.time || "").trim() ? e.time + " 출발" : ""].filter(Boolean).join(" ") + (trip ? " (" + trip + ")" : "") + (String(e.rcArrive || "").trim() ? ", " + e.rcArrive + " 도착 예정" : "") + "\n";
-      if (x.car) t += "· 차량: " + x.car[1] + " " + x.cars + "대" + (x.trip ? " · " + x.trip[1] : x.hrs ? " · " + x.hrs + "시간" : "") + "\n";
+      if (x.car) t += "· 차량: " + x.car[1] + " " + x.cars + "대" + (x.trip ? " · " + x.trip[1] : x.ow ? " · 편도(" + x.ow.place + ")" : x.hrs ? " · " + x.hrs + "시간" : "") + "\n";
       t += "이용 하루 전 또는 당일 오전까지 픽업 차량 정보를 이 대화창으로 보내 드리겠습니다.";
       if (x.guest && !r.noPrice) t += "\n요금(" + peso(r.sp.on) + ")은 이용 당일 기사님께 직접 결제해 주세요.";
       /* 내맘대로 시티투어 안내 문구(원문 유지 — 원장 260909-17, hyeonjang 3절). 손님께 보내는 글이라 끝만 존댓말로 */
@@ -509,7 +542,7 @@
         A("들를 곳", x.stops.join(" → "), "들를 곳(순서대로)");
         A("도착 장소", e.drop); A("도착 예정 시각", e.rcArrive);
         A("차종", x.car ? x.car[1] + " " + x.cars + "대" : "", "차종(" + shop.cars.map(function (c) { return c[1].replace(/\((\d+인승)\)/, " $1"); }).join(" / ") + ")");
-        if (x.trip) A("코스", x.trip[1]); else A("이용 시간", x.hrs ? x.hrs + "시간" : "");
+        if (x.trip) A("코스", x.trip[1]); else if (x.ow) A("코스", "편도(" + x.ow.place + ")"); else A("이용 시간", x.hrs ? x.hrs + "시간" : "");
         A("요청 사항", e.note);
         if (!rr.noPrice && rr.lines.length) A("예상 요금", rcTotalStr(rr), null, "", "ask");
         return R;
@@ -1323,35 +1356,47 @@
     return '<label>메뉴 고르기 → 수량 → [추가]</label><div class="pick"><select id="msel' + i + '">' + s.items.map(function (it) { return '<option value="' + it.key + '">' + esc(it.label + " · " + priceStr(it.sp).replace("예약금 ", "").replace(/현장결제 /g, "")) + "</option>"; }).join("") + '</select><select id="mqty' + i + '">' + qn.map(function (n) { return '<option value="' + n + '">' + n + "</option>"; }).join("") + '</select><button class="btn sm gold" data-madd="' + i + '">추가</button></div>' +
       (any ? '<p class="note" style="margin:8px 0 2px">고른 메뉴 (수량을 0으로 바꾸면 빠집니다)</p>' : '<p class="note" style="margin:8px 0 0">아직 고른 메뉴가 없습니다.</p>');
   }
-  /* 렌트카 업체 넷가 표(내부 — 업체 상세 '넷가 보기'일 때만, 원장 261129-02). 업체가 늘면 업체마다 한 표 */
+  /* 렌트카 업체 넷가 표(내부 — 업체 상세 '넷가 보기'일 때만, 원장 261129-02·45). 업체마다 시내 시간제 표 + 그 업체 왕복 코스 표 + 편도(참고) 표 */
   function rentNetTable(s) {
-    var P = function (n) { return n ? peso(n) : "-"; }, tr = s.trips || [];
-    return rcVendors(s).map(function (v) {
-      var hd = "<tr><th>차종</th><th>기본 " + (v.baseHrs || 2) + "시간</th><th>1시간 초과</th>" + (v.dayHrs ? "<th>" + v.dayHrs + "시간(시내)</th>" : "") + tr.map(function (t) { return "<th>" + esc(t[1]) + "</th>"; }).join("") + "</tr>";
-      var rows = s.cars.map(function (c) { var k = (v.cars || {})[c[0]] || {}; return "<tr><td>" + esc(c[1]) + "</td><td>" + P(k.base) + "</td><td>" + P(k.hr) + "</td>" + (v.dayHrs ? "<td>" + P(k.day) + "</td>" : "") + tr.map(function (t) { return "<td>" + P(((v.trips || {})[t[0]] || {})[c[0]]) + "</td>"; }).join("") + "</tr>"; }).join("");
-      return '<p class="note" style="margin:10px 0 4px"><b>렌트카 넷가 — ' + esc(v.name) + (v.src ? " " + esc(v.src) : "") + (v.id === (s.rentNet || {}).use ? " (기본 업체)" : "") + "</b> · " + (v.dayHrs ? v.dayHrs + "시간 이상은 시간 계산과 " + v.dayHrs + "시간 요금 + 초과 중 더 싼 쪽 · " : "") + "산 위(탑스·마운틴뷰·부사이 등) " + (v.mtnHrs || 1) + "시간 추가 · 시라오 " + P(v.sirao) + "(시라오만이면 이것만) · 왕복 손님가 = 넷가 + " + P(v.tripAdd) + '</p><div class="scroll"><table>' + hd + rows + "</table></div>";
+    var P = function (n) { return n ? peso(n) : "-"; }, ch = s.cars.map(function (c) { return "<th>" + esc(c[1]) + "</th>"; }).join("");
+    var tbl = function (h, rows) { return '<div class="scroll"><table>' + h + rows + "</table></div>"; };
+    return rcVendors(s).map(function (v, n) {
+      var city = tbl("<tr><th>차종</th><th>기본 " + (v.baseHrs || 2) + "시간</th><th>1시간 초과</th>" + (v.dayHrs ? "<th>" + v.dayHrs + "시간(시내)</th>" : "") + "<th>산 위(탑스 등)</th><th>시라오만</th><th>산 위+시라오</th></tr>",
+        s.cars.map(function (c) {
+          var k = (v.cars || {})[c[0]] || {}, m = rcHillNet(v, c[0], true, false), sr = rcHillNet(v, c[0], false, true), b = rcHillNet(v, c[0], true, true);
+          return "<tr><td>" + esc(c[1]) + "</td><td>" + P(k.base) + "</td><td>" + P(k.hr) + "</td>" + (v.dayHrs ? "<td>" + P(k.day) + "</td>" : "") + "<td>" + P(m.mtn) + "</td><td>" + P(sr.sir) + "</td><td>" + P(b.mtn + b.sir) + "</td></tr>";
+        }).join(""));
+      var tr = rcTripsOf(s, v), trips = tr.length ? tbl("<tr><th>왕복 코스(넷가)</th>" + ch + "</tr>", tr.map(function (t) {
+        var o = (v.trips || {})[t[0]] || {}; return "<tr><td>" + esc(t[1]) + (o.en ? ' <span class="note">(' + esc(o.en.replace(/ round trip$/, "")) + ")</span>" : "") + "</td>" + s.cars.map(function (c) { return "<td>" + P(o[c[0]]) + "</td>"; }).join("") + "</tr>";
+      }).join("")) : "";
+      var one = (v.oneway || []).length ? tbl("<tr><th>편도(넷가 — 손님가는 그 차 2시간 기본요금)</th>" + ch + "</tr>", rcOneways(v).map(function (o) { return "<tr><td>" + esc(o.place) + (o.memo ? ' <span class="note">(' + esc(o.memo) + ")</span>" : "") + "</td>" + s.cars.map(function (c) { return "<td>" + P(o.net[c[0]]) + "</td>"; }).join("") + "</tr>"; }).join("")) : "";
+      return '<p class="note" style="margin:12px 0 4px"><b>렌트카 넷가 — 업체' + (n + 1) + " " + esc(v.name) + (v.src ? " " + esc(v.src) : "") + (v.id === (s.rentNet || {}).use ? " (기본 업체)" : "") + "</b> · " +
+        (v.dayHrs ? v.dayHrs + "시간 이상은 시간 계산과 " + v.dayHrs + "시간 요금 + 초과 중 더 싼 쪽 · " : "") + (v.mtn ? "" : "산 위는 그 차 " + (v.mtnHrs || 1) + "시간 · ") +
+        (v.spots || []).map(function (sp) { return sp[2] + " " + P(sp[1]) + " · "; }).join("") + "왕복 손님가 = 넷가 + " + P(v.tripAdd) + "</p>" + city + trips + one;
     }).join("");
   }
   /* 렌트카 견적 칸(원장 261128-28) — 정해진 일정을 넣는다. 선택 칸 '자동'은 출발~도착 시각·장소 낱말로 앱이 정한다 */
   function rentCard(s, e, i, r) {
     var x = r.rent, nn = function (a, b, u) { var o = []; for (var k = a; k <= b; k++) o.push(k + u); return o; }, info = [];
-    if (x.hrs) info.push("이용 시간 " + x.hrs + "시간" + (x.manual ? "(직접 고름)" : x.span != null ? "(출발~도착 " + spanKo(x.span) + (x.span % 60 || x.span < 120 ? " → " + x.hrs + "시간으로 계산" : "") + ")" : ""));
+    if (x.hrs && !x.trip && !x.ow) info.push("이용 시간 " + x.hrs + "시간" + (x.manual ? "(직접 고름)" : x.span != null ? "(출발~도착 " + spanKo(x.span) + (x.span % 60 || x.span < 120 ? " → " + x.hrs + "시간으로 계산" : "") + ")" : ""));
     if (!e.rcTrip) e.rcTrip = RC_CITY; // 11-29 전 기록은 '요금 종류' 칸이 없다 — 시내 시간제
     if (x.trip) info.push("요금 종류: " + x.trip[1] + " — 왕복 고정 요금(시간·산 위·시라오 추가 없음)");
+    else if (x.ow) info.push("요금 종류: " + x.ow.name + " — 손님가는 그 차 2시간 기본요금, 넷가는 업체 편도 요금(시간·산 위·시라오 추가 없음)");
     else {
-      info.push("산 위 추가: " + (x.mtn.on || x.sir.on ? "있음" : "없음") + (x.mtn.on && x.mtn.auto ? "(장소에 '" + x.mtn.hit + "')" : !x.mtn.on && x.sir.on ? "(시라오에 따라 — 넷가는 시라오 500페소만)" : ""));
+      info.push("산 위 추가: " + (x.mtn.on || x.sir.on ? "있음" : "없음") + (x.mtn.on && x.mtn.auto ? "(장소에 '" + x.mtn.hit + "')" : !x.mtn.on && x.sir.on ? "(시라오에 따라 — 넷가는 시라오 " + (r.rcHill && r.rcHill.sir ? peso(r.rcHill.sir) : "몫") + "만)" : ""));
       info.push("시라오 추가: " + (x.sir.on ? "있음" : "없음") + (x.sir.on && x.sir.auto ? "(장소에 '" + x.sir.hit + "')" : ""));
     }
     if (x.vendor) info.push("넷가: " + x.vendor.name + (x.vendor.src ? " " + x.vendor.src : "") + (r.rcNet && r.rcNet.day && !x.trip ? " · " + r.rcNet.from + "시간 요금 + 초과 시간이 더 싸서 그것으로 계산" : ""));
     var sum = r.noPrice ? (s.quoteNote || "") : x.guest ? "손님이 이용 당일 기사님께 직접 " + peso(r.sp.on) + " (넷가 그대로 · 수익 0)"
       : r.allPrepay ? "손님 예약 시 " + peso(r.sp.on) + " → 원화 " + won(r.payNow) + "(1페소 = " + state.rate + "원) · 업체 넷가 " + peso(r.net.on) + "(사장님 지캐시 송금) · 수익 " + profitStr(r.profitKrw, r.profitPhp, r.profitUsd)
       : "손님 예약 시 " + usd(r.sp.pre) + " · 업체 넷가 " + peso(r.net.on) + "(사장님 지캐시 송금) · 수익 " + usd(r.profitUsd) + " − " + peso(-r.profitPhp);
-    var vs = rcVendors(s);
+    var vs = rcVendors(s), tops = [RC_CITY].concat(rcTripsOf(s, x.vendor).map(function (t) { return t[1]; }), rcOneways(x.vendor).map(function (o) { return o.name; }));
+    if (e.rcTrip && tops.indexOf(e.rcTrip) < 0) tops.push(e.rcTrip); // 업체를 바꿔 그 업체에 없는 코스·편도가 남았으면 보이게 두고 빨간 경고로 알린다
     return '<div class="card" data-key="cart_' + s.id + '" style="margin-top:10px"><div class="row"><div class="grow"><div class="cat">' + s.cat + "</div><h2>" + esc(s.name) + '</h2></div><button class="btn sm danger" data-cart="' + s.id + '">빼기</button></div>' +
       '<p class="note">★ 견적 필수: 날짜·차종·인원·출발 시각 + 도착 예정 시각(또는 이용 시간). 정해진 일정을 넣으면 ①~④ 글이 만들어집니다.</p>' +
       '<div class="grid2">' + field(e, i, "rcPay", "업체 결제 방식 ★", "", RC_PAY) + field(e, i, "date", "이용 날짜 ★", "date") +
-      field(e, i, "rcTrip", "요금 종류 (시내 시간제 / 시외 왕복 고정 요금)", "", [RC_CITY].concat((s.trips || []).map(function (t) { return t[1]; }))) +
-      (vs.length > 1 ? field(e, i, "rcVendor", "렌트카 업체(넷가 기준)", "", vs.map(function (v) { return v.name; })) : "<div></div>") + // 업체가 둘 이상일 때만(사장님이 나중에 추가)
+      (vs.length > 1 ? field(e, i, "rcVendor", "렌트카 업체(넷가 기준 — 안 고르면 " + ((vs.filter(function (v) { return v.id === (s.rentNet || {}).use; })[0] || vs[0]).name) + ")", "", vs.map(function (v) { return v.name; })) : "<div></div>") + // 업체가 둘 이상일 때만 — 업체를 먼저 고르면 요금 종류에 그 업체 왕복 코스만 나온다(원장 261129-45·50)
+      field(e, i, "rcTrip", "요금 종류 (시내 시간제 / 시외 왕복 / 편도)", "", tops) +
       field(e, i, "rcCar", "차종 ★", "", s.cars.map(function (c) { return c[1]; })) + field(e, i, "rcCars", "대수", "", nn(1, 4, "대")) +
       field(e, i, "rcAdults", "성인 ★", "", nn(1, 30, "명")) + field(e, i, "rcKids", "아동", "", nn(0, 20, "명")) +
       field(e, i, "time", "출발 시각 ★ (예: 12:00)") + field(e, i, "pickup", "출발 장소") +
