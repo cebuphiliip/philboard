@@ -444,6 +444,75 @@
     if (ko.length) W("업체 전달폼(영어)에 한글 장소가 남았습니다: " + ko.join(", ") + " — ④ 업체 전달폼에서 영어로 고쳐 주세요.", false);
     return r;
   }
+  /* 업체별 넷가 비교(원장 261129-59) — 같은 일정(차종·대수·시간·산 위·시라오·왕복·편도)을 업체마다 계산한 최종 넷가(차 전부 합계)와 제일 싼 곳.
+     사장님 화면(견적 칸 rentCard — 넷가가 열렸을 때만)에만 쓴다. 손님 글·업체폼·요금 안내에는 넣지 않는다.
+     → { rows: [{ v: 업체, st: "ok" | "none"(요금표에 없음) | "ask"(구간·목적지를 몰라 못 맞춤), amt, how: 비교한 코스·구간, pick: 그 업체로 넣을 때 '요금 종류' }], cur: 지금 고른 업체 줄 }
+     · 시내 = rcCityNet + rcHillNet · 왕복 = 그 업체 trips[코스] → 없으면 그 코스를 덮는 묶음 코스(trips[].covers) → 고른 코스가 묶음이면 출발·들를 곳·도착 장소 낱말(shop.trips 4번째)로
+       지역별 코스를 찾아 그 값(여러 곳이면 가장 비싼 코스, 업체 확인) · 편도 = 같은 구간(이름이 같거나 rentNet.owSame 짝, 후보가 여럿이면 출발·도착 장소에 이름이 하나만 있을 때) */
+  function rcCompare(shop, e) {
+    var x = rcInfo(e), vs = rcVendors(shop); if (vs.length < 2 || !x.car || !x.vendor) return null;
+    var car = x.car[0], place = [e.pickup, e.drop, e.rcStops].join(" / "), all = shop.trips || [], rows;
+    var tr = function (k) { return all.filter(function (t) { return t[0] === k; })[0] || [k, k]; };
+    var no = function (v, how) { return { v: v, st: "none", amt: null, how: how || "", pick: "" }; }, ask = function (v, how) { return { v: v, st: "ask", amt: null, how: how, pick: "" }; };
+    var ok = function (v, amt, how, pick) { return amt ? { v: v, st: "ok", amt: amt * x.cars, how: how || "", pick: pick } : no(v, how); };
+    if (x.trip) { // 왕복
+      var k = x.trip[0], bundle = vs.map(function (v) { return (v.trips || {})[k]; }).filter(function (o) { return o && o.covers; })[0];
+      var hits = bundle ? bundle.covers.filter(function (c) { var t = tr(c); return t[3] && new RegExp(t[3], "i").test(place); }) : [];
+      rows = vs.map(function (v) {
+        var T = v.trips || {};
+        if (T[k]) return ok(v, T[k][car], "", x.trip[1]);
+        var cov = Object.keys(T).filter(function (b) { return (T[b].covers || []).indexOf(k) >= 0; })[0];
+        if (cov) return ok(v, T[cov][car], tr(cov)[1] + " 값", tr(cov)[1]);
+        var has = bundle ? bundle.covers.filter(function (c) { return T[c]; }) : [];
+        if (!has.length) return no(v); // 그 지역 코스가 하나도 없는 업체
+        if (!hits.length) return ask(v, "지역별 요금 — 들를 곳·도착 장소에 목적지(예: " + tr(has[0])[1].replace(/ 왕복$/, "") + ")를 넣으면 비교");
+        var miss = hits.filter(function (h) { return !T[h] || !T[h][car]; });
+        if (miss.length) return no(v, miss.map(function (h) { return tr(h)[1]; }).join("·") + " 요금 없음");
+        var top = hits.slice().sort(function (a, b) { return T[b][car] - T[a][car]; })[0];
+        return ok(v, T[top][car], tr(top)[1] + (hits.length > 1 ? " — 여러 곳이라 가장 비싼 코스 값, 업체 확인" : ""), tr(top)[1]);
+      });
+    } else if (x.ow || x.owMiss) { // 편도
+      var pl = x.ow ? x.ow.place : String(e.rcTrip || "").slice(RC_OW.length), same = [pl];
+      ((shop.rentNet || {}).owSame || []).forEach(function (p) { if (p[0] === pl) same.push(p[1]); else if (p[1] === pl) same.push(p[0]); });
+      var reOf = function (s) { return new RegExp(s.split("").map(function (c) { return c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }).join("\\s*"), "i"); };
+      rows = vs.map(function (v) {
+        var os = rcOneways(v).filter(function (o) { return same.indexOf(o.place) >= 0; });
+        if (os.length > 1) {
+          var hit = os.filter(function (o) { return reOf(o.place).test([e.pickup, e.drop].join(" / ")); });
+          if (hit.length !== 1) return ask(v, os.map(function (o) { return o.place + " " + (o.net[car] ? peso(o.net[car] * x.cars) : "없음"); }).join(" / ") + " — 구간 확인");
+          os = hit;
+        }
+        return os[0] ? ok(v, os[0].net[car], os[0].place === pl ? "" : os[0].place, os[0].name) : no(v);
+      });
+    } else { // 시내 시간제
+      if (!x.hrs) return null;
+      rows = vs.map(function (v) {
+        var cn = rcCityNet(v, car, x.hrs); if (!cn) return no(v);
+        var h = rcHillNet(v, car, x.mtn.on, x.sir.on, place);
+        return ok(v, cn.amt + h.mtn + h.sir, h.spot ? h.spot[2] + " 포함" : "", RC_CITY);
+      });
+    }
+    var good = rows.filter(function (r) { return r.st === "ok"; }), min = good.length ? Math.min.apply(null, good.map(function (r) { return r.amt; })) : null;
+    rows.forEach(function (r) { r.best = r.st === "ok" && r.amt === min; });
+    return { rows: rows, cur: rows.filter(function (r) { return r.v.id === x.vendor.id; })[0], cars: x.cars, min: min, same: good.length > 1 && good.every(function (r) { return r.best; }) };
+  }
+  /* 비교 두 줄(사장님 화면): ① 업체마다 최종 넷가 ② 제일 싼 곳과 지금 고른 업체와의 차액, 그 업체로 넣을 때 고를 칸 */
+  function rcCompareText(c, e) {
+    if (!c) return null;
+    var line = "업체별 최종 넷가(같은 일정" + (c.cars > 1 ? ", 차 " + c.cars + "대 합계" : "") + "): " + c.rows.map(function (r) {
+      return r.v.name + " " + (r.st === "ok" ? peso(r.amt) : r.st === "none" ? "없음" : "비교 못 함") + (r.how ? "(" + r.how + ")" : "") + (r.best && !c.same ? " ← 제일 쌈" : "");
+    }).join(" / ");
+    var best = c.rows.filter(function (r) { return r.best; }), cur = c.cur, tip;
+    if (!best.length) tip = "어느 업체 요금표에도 맞는 요금이 없습니다 — 업체에 금액을 확인하세요.";
+    else if (c.same) tip = "값이 모두 같습니다.";
+    else if (cur && cur.best) tip = "지금 고른 업체(" + cur.v.name + ")가 제일 쌉니다" + (best.length > 1 ? "(같은 값: " + best.map(function (r) { return r.v.name; }).join("·") + ")" : "") + ".";
+    else {
+      var b = best[0];
+      tip = "제일 쌈: " + best.map(function (r) { return r.v.name; }).join("·") + " — " + (cur && cur.st === "ok" ? "지금 고른 " + cur.v.name + "보다 " + peso(cur.amt - b.amt) + " 쌉니다." : "지금 고른 " + (cur ? cur.v.name : "업체") + " 요금표에는 없습니다.") +
+        " 그 업체로 넣으려면 '렌트카 업체' 칸: " + b.v.name + (b.pick && b.pick !== (e.rcTrip || RC_CITY) ? " · '요금 종류' 칸: " + b.pick : "");
+    }
+    return { line: line, tip: tip, cheaper: !!(best.length && !c.same && !(cur && cur.best)) };
+  }
   /* 렌트카 요금 한 줄 요약: 밴(11인승) 9시간 100달러 + 산 위 10달러 + 시라오가든 10달러 = 120달러 */
   function rcTotalStr(r) {
     var g = r.rent.guest || r.allPrepay, m = function (p, n) { return g ? peso((p.on || 0) * n) : usd((p.pre || 0) * n); }, tot = g ? peso(r.sp.on) : usd(r.sp.pre);
@@ -1392,6 +1461,7 @@
       : "손님 예약 시 " + usd(r.sp.pre) + " · 업체 넷가 " + peso(r.net.on) + "(사장님 지캐시 송금) · 수익 " + usd(r.profitUsd) + " − " + peso(-r.profitPhp);
     var vs = rcVendors(s), tops = [RC_CITY].concat(rcTripsOf(s, x.vendor).map(function (t) { return t[1]; }), rcOneways(x.vendor).map(function (o) { return o.name; }));
     if (e.rcTrip && tops.indexOf(e.rcTrip) < 0) tops.push(e.rcTrip); // 업체를 바꿔 그 업체에 없는 코스·편도가 남았으면 보이게 두고 빨간 경고로 알린다
+    var cmp = rcCompareText(rcCompare(s, e), e); // 업체별 넷가 비교(원장 261129-59) — 넷가가 열렸고 업체가 둘 이상일 때만, 이 카드(사장님 화면)에만
     return '<div class="card" data-key="cart_' + s.id + '" style="margin-top:10px"><div class="row"><div class="grow"><div class="cat">' + s.cat + "</div><h2>" + esc(s.name) + '</h2></div><button class="btn sm danger" data-cart="' + s.id + '">빼기</button></div>' +
       '<p class="note">★ 견적 필수: 날짜·차종·인원·출발 시각 + 도착 예정 시각(또는 이용 시간). 정해진 일정을 넣으면 ①~④ 글이 만들어집니다.</p>' +
       '<div class="grid2">' + field(e, i, "rcPay", "업체 결제 방식 ★", "", RC_PAY) + field(e, i, "date", "이용 날짜 ★", "date") +
@@ -1408,7 +1478,8 @@
       '<div style="margin-top:10px">' + field(e, i, "rcEn", "업체에 보낼 영어 메모(선택 — ④ 업체 전달폼 끝에 그대로 붙음)") + "</div>" +
       '<div data-key="rules_' + s.id + '">' + (r.warns || []).map(function (w) { return '<p class="warn' + (w.hard ? " big" : "") + '">' + (w.hard ? "🚨 " : "⚠ ") + esc(w.t) + "</p>"; }).join("") + "</div>" +
       '<p class="note" style="margin:8px 0 0">' + esc(info.join(" · ")) + "</p>" +
-      '<p class="note" style="margin:4px 0 0"><b>' + esc(sum) + "</b></p></div>";
+      '<p class="note" style="margin:4px 0 0"><b>' + esc(sum) + "</b></p>" +
+      (cmp ? '<div data-key="rccmp_' + s.id + '" style="margin-top:8px;background:var(--greenbg);border-radius:10px;padding:8px 10px"><p class="note" style="margin:0">' + esc(cmp.line) + '</p><p class="note" style="margin:3px 0 0;color:var(--green);font-weight:700">' + (cmp.cheaper ? "💰 " : "") + esc(cmp.tip) + "</p></div>" : "") + "</div>";
   }
   /* 골프 라운드 칸: data-rd="견적번호.라운드번호.칸" (원장 261125-70) */
   function setRd(path, v) { var p = path.split("."), e = state.cart[+p[0]]; if (!e || !e.rounds || !e.rounds[+p[1]]) return; e.rounds[+p[1]][p[2]] = v; e.date = entryDates(e)[0] || ""; }
@@ -2135,6 +2206,6 @@
   var dl = document.createElement("datalist"); dl.id = "places"; dl.innerHTML = (S.places || []).map(function (p) { return '<option value="' + esc(p) + '">'; }).join(""); document.body.appendChild(dl);
   var verEl = $("#ver"); if (verEl) verEl.textContent = "필보드 버전 " + (window.PB_BUILD === "dev" ? "개발용(이 PC)" : window.PB_BUILD) + " · 요금 자료 " + D.version;
   fxFetch();
-  window.PB = { Calc: Calc, Text: Text, Stay: Stay, state: state, parsePaste: parsePaste, parseStayPaste: parseStayPaste, PRIV: PRIV, loadPrivate: loadPrivate, sync: sync, doSync: doSync, mergeRec: mergeRec };
+  window.PB = { Calc: Calc, Text: Text, Stay: Stay, state: state, rcCompare: rcCompare, parsePaste: parsePaste, parseStayPaste: parseStayPaste, PRIV: PRIV, loadPrivate: loadPrivate, sync: sync, doSync: doSync, mergeRec: mergeRec };
   if (!PRIV.ok && (store.get("pkey", null) || (sb && sess))) { PRIV.loading = true; render(); loadPrivate(); } else render();
 })();
