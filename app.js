@@ -170,7 +170,14 @@
   }
   function sitterStr(st) { return st ? "보모 " + st.min + "분 " + st.n + "명" : ""; }
   function pickupTimeShop(shop) { return shop.cat === "마사지" || !!shop.pickupTime; } // 시간 칸 = 픽업 시간인 업체(마사지·에이스크랩)
-  function paxLine(e, r) { return r.lines.map(function (l) { return lab(l.it, e).replace(/\(.*\)/, "") + " " + l.n + unitOf(l.it); }).join(" + ") + (e.ages ? " (아동 만 나이: " + e.ages + ")" : ""); }
+  /* 업체 전달폼 인원 줄 — 사람 구분(성인·아동 등)만, 코스·상품 이름은 빼고(원장 261130-55·58). 상품 칸이 사람 구분이 아니면(위오션 입장권·로컬페이지 투어) 총 인원만 */
+  var PAX_WHO = /^(성인|어른|대인|아동|아이|소아|어린이|유아|영아|청소년|중고생|학생|초등)/;
+  function paxWho(e, r) {
+    var tn = (r.shop.timeItems || []).map(function (t) { return t[0] + " "; });
+    var parts = r.lines.map(function (l) { var x = lab(l.it, e).replace(/\(.*\)/, "").trim(); tn.forEach(function (t) { if (x.indexOf(t) === 0) x = x.slice(t.length); }); x = x.replace(/권$/, ""); return { x: x, n: l.n, u: unitOf(l.it) }; });
+    return parts.length && parts.every(function (p) { return PAX_WHO.test(p.x); }) ? parts.map(function (p) { return p.x + " " + p.n + p.u; }).join(" + ") : "";
+  }
+  function paxVendor(e, r) { var w = paxWho(e, r), ag = e.ages ? "아동 만 나이: " + e.ages : ""; return w ? w + (ag ? " (" + ag + ")" : "") : r.pax + "명" + (ag ? " (" + ag + ")" : ""); }
 
   /* ---------- 업체별 조건 규칙(감사 P4, 11-24) ----------
      혼자 예약 추가금·불가, 패키지 2인 기준, 나이, 휴무 요일, 골프 주말·공휴일 요금, 할인 시간대, 픽드랍 추가금·무료 조건·불가 지역.
@@ -828,7 +835,7 @@
       var c = state.cust, shop = r.shop;
       /* 클럽세부처럼 현장결제분을 투윙스가 미리 받아 사장님이 업체에 바로 송금하는 곳 — 업체가 현장에서 또 받지 않게(원장 261125-60) */
       var pay = shop.vendorPay || [onsiteStr(r.net) ? (shop.prepayOnsite ? "현장결제분 " + onsiteStr(r.net) + " — 투윙스 선결제 완료, 손님께 받지 마세요" : "현장결제 " + onsiteStr(r.net)) : "", r.net.dep ? "예약금 " + won(r.net.dep) : ""].filter(Boolean).join(", ");
-      var extra = (e.luggage ? ". 짐 보관: " + e.luggage : "") + (e.note ? ". " + e.note : "");
+      var extra = e.note ? ". " + e.note : ""; // 짐 보관은 따로 한 줄(원장 261130-58)
       if (key.charAt(0) === "=") return key.slice(1);
       switch (key) {
         case "rounds": // 골프 라운드마다 한 줄(원장 261125-70) — 옛 기록(라운드 없음)은 날짜·티업·골프장 한 줄
@@ -843,9 +850,8 @@
         case "name+contact": return c.name + (c.contact ? " / " + c.contact : "");
         case "name+total": return c.name + " / " + r.pax + "명";
         case "total": return r.pax + "명";
-        case "total+pax": return "총 " + r.pax + "명 (" + paxLine(e, r) + ")";
-        case "paxline": return paxLine(e, r);
-        case "paxline-": var tn = (shop.timeItems || []).map(function (t) { return t[0]; }); return paxLine(e, r).split(" + ").map(function (x) { return tn.reduce(function (a, t) { return a.indexOf(t + " ") === 0 ? a.slice(t.length + 1) : a; }, x); }).join(" + "); // 인원 줄에서 코스 이름(오전·선셋) 빼기 — 시간 줄에 이미 있음(원장 261130-55)
+        case "total+pax": var pw = paxWho(e, r); return "총 " + r.pax + "명" + (pw || e.ages ? " (" + [pw, e.ages ? (pw ? "(아동 만 나이: " + e.ages + ")" : "아동 만 나이: " + e.ages) : ""].filter(Boolean).join(" ") + ")" : "");
+        case "paxline": return paxVendor(e, r);
         case "pickup": return e.pickup;
         case "drop": return e.drop;
         case "drop+after": return e.drop + " / 끝나고 바로";
@@ -863,9 +869,8 @@
         case "courses": return (shop.cat === "마사지" ? "총 " + r.pax + "명 → " : "") + Text.courses(e) + (r.sitter ? " / " + sitterStr(r.sitter) : "");
         case "onsite": return onsiteStr(r.net);
         case "pay": return pay;
-        case "note": return [e.luggage ? "짐 보관: " + e.luggage : "", e.note].filter(Boolean).join(". ");
+        case "note": return e.note; // 짐 보관은 따로 한 줄(원장 261130-58)
         case "pay+note": return pay + (pay ? extra : extra.replace(/^\. /, ""));
-        case "pay+memo": return [pay, e.note].filter(Boolean).join(". "); // 짐 보관은 따로 한 줄일 때(블루웨이브)
         case "showpay+note": return r.lines.map(function (l) { return lab(l.it, e) + " " + won(l.it.sp.dep) + "×" + l.n + "명"; }).join(" + ") + " = " + won(r.sp.dep) + extra;
       }
       if (key.indexOf("q:") === 0) { var k = key.slice(2).replace("+ages", ""), n = e.q[k] || 0; return n ? n + "명" + (key.indexOf("+ages") > 0 && e.ages ? " (만 " + e.ages + ")" : "") : "0명"; }
@@ -876,7 +881,7 @@
       if (shopById(e.shopId).villa) return Villa.vendor(e); // 풀빌라: 입금 확인·완료와 같은 내용 + 사장님이 업체에 입금하는 금액만(원장 261130-40)
       var shop = shopById(e.shopId), f = D.forms[shop.form], r = Calc.entry(e);
       var sc = showContact(shop);
-      return f.title.replace("{shop}", shop.name) + "\n" + f.lines.filter(function (l) { return (sc || (l[1] !== "contact" && l[1] !== "phone")) && !(shop.noPickup && /^(pickup|drop)/.test(l[1])) && !((l[1] === "ages" || l[1] === "flight") && !Text.vendorValue(l[1], e, r)); }).map(function (l) { return l[0].replace(sc ? "" : " & 연락처", "") + ": " + Text.vendorValue(l[1], e, r); }).join("\n");
+      return f.title.replace("{shop}", shop.name) + "\n" + f.lines.filter(function (l) { return (sc || (l[1] !== "contact" && l[1] !== "phone")) && !(shop.noPickup && /^(pickup|drop)/.test(l[1])) && !((l[1] === "ages" || l[1] === "flight") && !Text.vendorValue(l[1], e, r)) && !(l[1] === "luggage" && shop.noPickup && !e.luggage); }).map(function (l) { return l[0].replace(sc ? "" : " & 연락처", "") + ": " + Text.vendorValue(l[1], e, r); }).join("\n");
     }
   };
 
