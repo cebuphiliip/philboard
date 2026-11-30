@@ -845,6 +845,7 @@
         case "total": return r.pax + "명";
         case "total+pax": return "총 " + r.pax + "명 (" + paxLine(e, r) + ")";
         case "paxline": return paxLine(e, r);
+        case "paxline-": var tn = (shop.timeItems || []).map(function (t) { return t[0]; }); return paxLine(e, r).split(" + ").map(function (x) { return tn.reduce(function (a, t) { return a.indexOf(t + " ") === 0 ? a.slice(t.length + 1) : a; }, x); }).join(" + "); // 인원 줄에서 코스 이름(오전·선셋) 빼기 — 시간 줄에 이미 있음(원장 261130-55)
         case "pickup": return e.pickup;
         case "drop": return e.drop;
         case "drop+after": return e.drop + " / 끝나고 바로";
@@ -852,6 +853,7 @@
         case "pickup+time": return e.pickup + (e.time ? " " + e.time : "");
         case "pickup+time/": return e.pickup + " / " + e.time;
         case "time": return e.time;
+        case "time-": return (e.time || "").replace(/\s*\(.*\)\s*$/, ""); // 괄호 속 출발 시각 빼고 코스만(블루웨이브, 원장 261130-55)
         case "luggage": return e.luggage;
         case "option": return e.option || (shop.form === "weocean" ? "현장에서 선택" : "");
         case "roster": return e.roster;
@@ -863,6 +865,7 @@
         case "pay": return pay;
         case "note": return [e.luggage ? "짐 보관: " + e.luggage : "", e.note].filter(Boolean).join(". ");
         case "pay+note": return pay + (pay ? extra : extra.replace(/^\. /, ""));
+        case "pay+memo": return [pay, e.note].filter(Boolean).join(". "); // 짐 보관은 따로 한 줄일 때(블루웨이브)
         case "showpay+note": return r.lines.map(function (l) { return lab(l.it, e) + " " + won(l.it.sp.dep) + "×" + l.n + "명"; }).join(" + ") + " = " + won(r.sp.dep) + extra;
       }
       if (key.indexOf("q:") === 0) { var k = key.slice(2).replace("+ages", ""), n = e.q[k] || 0; return n ? n + "명" + (key.indexOf("+ages") > 0 && e.ages ? " (만 " + e.ages + ")" : "") : "0명"; }
