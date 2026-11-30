@@ -32,7 +32,7 @@
   function dropWhere(t) { return typeof t === "string" ? t.replace(/^[☝\s]*어디서\s*보고\s*오셨나요[^\n]*(\n|$)/gm, "") : t; }
   Object.keys(state.edited).forEach(function (k) { state.edited[k] = dropWhere(state.edited[k]); });
   var isStayOut = function (k) { return /^(stay_|sol_)/.test(k); };
-  function newEntry(id) { var e = { shopId: id, date: "", time: "", start: "", q: {}, ages: "", pickup: "", drop: "", luggage: "", option: "", roster: "", note: "", sitter: "", sitterN: "", paxText: "" }, s = shopById(id); return s && s.rent ? Object.assign(e, rcDefaults()) : e; } // 렌트카 기본값(결제 방식·1대·자동 판정)
+  function newEntry(id) { var e = { shopId: id, date: "", time: "", start: "", q: {}, ages: "", pickup: "", drop: "", luggage: "", option: "", roster: "", note: "", sitter: "", sitterN: "", paxText: "" }, s = shopById(id); return s && s.rent ? Object.assign(e, rcDefaults()) : s && s.villa ? Object.assign(e, { vName: "", vNights: "1박", vProfit: (+ST.villaProfit || 50) + "달러", vAdults: "", vKids: "", vLate: "", vLateReq: "", vMap: "" }) : e; } // 렌트카 기본값(결제 방식·1대·자동 판정) / 풀빌라 기본값(수익 50달러, 원장 261130-40)
   function kidIn(s, e) { return s.items.some(function (it) { return (e.q[it.key] || 0) > 0 && /아동|키즈|어린이|kid/i.test(it.label + " " + it.key); }); } // 아동 코스·아동권을 담았나(감사 PB-B-20)
 
   /* ---------- 요금 표기 ---------- */
@@ -69,11 +69,12 @@
   /* 달러 금액을 원화로 안내할 때 붙이는 글 — 환율 칸 값(견적마다 사장님 환율)으로 천 원 단위 올림 */
   function fxKrw(n) { return Math.ceil(n * (+state.fx || S.usdRate) / 1000) * 1000; }
   /* 원장 261120-47(261119-92): 사장님이 견적마다 준 환율로 한화 입금액을 계산해 적는다 — '약'·'입금 당일 현찰 살 때 환율로 다시 안내' 문구는 쓰지 않는다(감사 PB-D-17·A-14·C-16) */
-  function fxLine(n) { return "→ 원화로 입금하실 경우: " + won(fxKrw(n)) + " (1달러 = " + num(+state.fx || S.usdRate) + "원 기준)"; }
-  function fxNote() { return " (1달러 = " + num(+state.fx || S.usdRate) + "원)"; }
+  /* 11-30 원장 261130-38·40: 한화는 무조건 현찰 살 때 환율 — 환율 줄에 그 기준임을 밝혀 적는다('약'·'다시 안내'는 여전히 쓰지 않음) */
+  function fxLine(n) { return "→ 원화로 입금하실 경우: " + won(fxKrw(n)) + " (현찰 살 때 환율 1달러 = " + num(+state.fx || S.usdRate) + "원 기준)"; }
+  function fxNote() { return " (현찰 살 때 1달러 = " + num(+state.fx || S.usdRate) + "원)"; }
   function fxInput() {
     var f = state.fxInfo, why = f.manual ? "직접 넣은 값(이 환율로 손님 글의 원화 금액을 계산합니다)" : f.mid ? "임시 자동값: " + f.date + " 기준환율 " + num(Math.round(f.mid)) + "원 + " + (Math.round(S.usdSpread * 10000) / 100) + "% — 견적마다 사장님 환율로 바꿔 넣으세요" : "자동 환율을 아직 못 받아 기본값 사용 — 견적마다 사장님 환율로 바꿔 넣으세요";
-    return '<div><label>달러 → 원 환산(1달러당 원, 견적마다 사장님 환율)</label><input id="fx" type="number" value="' + esc(state.fx) + '"><small class="note" style="display:block;margin-top:4px">' + esc(why) + (f.manual ? ' <button class="btn sm ghost" id="fxAuto">자동 환율로</button>' : "") + "</small></div>";
+    return '<div><label>달러 → 원 환산(현찰 살 때 환율, 1달러당 원 — 견적마다 사장님 환율)</label><input id="fx" type="number" value="' + esc(state.fx) + '"><small class="note" style="display:block;margin-top:4px">' + esc(why) + (f.manual ? ' <button class="btn sm ghost" id="fxAuto">자동 환율로</button>' : "") + "</small></div>";
   }
   /* 하루 한 번 기준환율을 받아 임시 기본값(기준환율 × 1.0175)을 채운다. 견적 때는 사장님 환율을 직접 넣는다(원장 261120-47). 직접 넣은 값이 있으면 건드리지 않는다 */
   function fxFetch(force) {
@@ -98,6 +99,7 @@
   var Calc = {
     entry: function (e) {
       if (shopById(e.shopId).rent) return rentEntry(shopById(e.shopId), e); // 렌트카는 차종·시간으로 따로 계산(원장 261128-28)
+      if (shopById(e.shopId).villa) return villaEntry(shopById(e.shopId), e); // 풀빌라는 박수·수익·예약금 규칙으로 따로(원장 261130-40)
       var shop = shopById(e.shopId), r = { lines: [], sp: ZERO(), off: ZERO(), net: ZERO(), cost: ZERO(), offKnown: true, noPrice: false, pax: 0, shop: shop };
       /* 골프 라운드(원장 261125-70): 라운드마다 날짜·인원으로 요금 칸을 골라 한 줄씩. 라운드가 없는 옛 기록은 e.q 그대로 */
       var src = isRounds(shop, e) ? e.rounds.map(function (rd, j) { var it = roundItem(shop, rd), n = +rd.pax || 0; return it && n ? { it: it, n: n, rd: j, date: rd.date || "", time: rd.time || "" } : null; }).filter(Boolean)
@@ -131,8 +133,8 @@
       return r;
     },
     cart: function () {
-      var t = { rows: state.cart.map(Calc.entry), payNow: 0, pre: 0, on: 0, usd: 0, profitKrw: 0, profitPhp: 0, profitUsd: 0, member: 0, unknown: [] };
-      t.rows.forEach(function (r) { t.payNow += r.payNow; t.member += r.member; t.pre += r.sp.pre; t.usd += r.sp.usd; t.profitKrw += r.profitKrw; t.profitPhp += r.profitPhp; t.profitUsd += r.profitUsd; if (!r.shop.prepayOnsite && !r.allPrepay) t.on += r.sp.on; if (!r.profitKnown) t.unknown.push(r.shop.name); });
+      var t = { rows: state.cart.map(Calc.entry), payNow: 0, pre: 0, on: 0, usd: 0, later: 0, profitKrw: 0, profitPhp: 0, profitUsd: 0, member: 0, unknown: [] };
+      t.rows.forEach(function (r) { t.later += r.later || 0; t.payNow += r.payNow; t.member += r.member; t.pre += r.sp.pre; t.usd += r.sp.usd; t.profitKrw += r.profitKrw; t.profitPhp += r.profitPhp; t.profitUsd += r.profitUsd; if (!r.shop.prepayOnsite && !r.allPrepay) t.on += r.sp.on; if (!r.profitKnown) t.unknown.push(r.shop.name); });
       return t;
     }
   };
@@ -147,7 +149,7 @@
     return f(rd.course + band + (di && di.weekend ? "we" : "wd")) || f(rd.course + band + "wd") || null; // 릴로안은 주중·주말 같은 요금(wd 한 칸)
   }
   function courseName(shop, k) { var g = (shop.rounds || []).filter(function (x) { return x[0] === k; })[0]; return g ? g[1] : ""; }
-  function entryDates(e) { var s = shopById(e.shopId); return (isRounds(s, e) ? e.rounds.map(function (x) { return x.date; }) : [e.date]).filter(Boolean).sort(); }
+  function entryDates(e) { var s = shopById(e.shopId); return (isRounds(s, e) ? e.rounds.map(function (x) { return x.date; }) : s && s.villa && e.date ? [e.date, addDays(e.date, Math.max(1, parseInt(e.vNights, 10) || 1))] : [e.date]).filter(Boolean).sort(); } // 풀빌라는 체크인·체크아웃(장부 첫 날·마지막 날)
   function golfNorm(e) {
     var shop = shopById(e.shopId); if (!shop || !shop.rounds) return false;
     var ch = !Array.isArray(e.rounds), rs = ch ? [] : e.rounds, fromQ = [];
@@ -571,11 +573,118 @@
     }
   };
 
+  /* ---------- 풀빌라 — 사장님 11-30(원장 261130-40) ----------
+     견적 칸 e: date(체크인)·vName(풀빌라 이름)·vNights("3박")·vProfit("50달러"/"40달러")·vAdults·vKids("6명")·ages·option(도착 항공편·시간)·vLate(레이트체크아웃 달러)·vLateReq(손님이 원한다고 적은 말)·vMap(구글맵 직접)·note.
+     금액: 손님 1박 = 넷가 + 수익(50·40). 예약금 — 더 포트(dep "half"): 총액의 50%, 잔금 50%는 체크인 한 달 전까지 투윙스로(그 날이 지났으면 전액 한 번에) / 그 밖: 1박 넷가 + 수익×박수(1박이면 전액), 잔금(넷가×(박수−1))은 체크인 때 풀빌라에 직접.
+     업체에 사장님이 입금하는 금액 — 더 포트: 총 넷가의 50% / 그 밖: 1박 넷가. 레이트체크아웃은 예약금에 더하고 업체에도 그대로(원장 261104-38). 한화는 현찰 살 때 환율(원장 261130-38·40), 나중에 내는 잔금은 그때 환율(261130-34) */
+  function villaUsdNum(v) { var n = parseFloat(String(v == null ? "" : v).replace(/,/g, "").replace(/[^0-9.]/g, "")); return n > 0 ? Math.round(n) : 0; } // '100'·'100달러'·'$100' → 100
+  /* 구글맵 링크가 자료에 없는 풀빌라: 사장님이 견적 칸에 한 번 넣으면 이 기기에 저장해 다음 견적에도 나온다(원장 261130-43) */
+  function villaSavedMap(name) { return (store.get("villaMaps", {}) || {})[name] || ""; }
+  function villaSaveMap(name, url) { var m = store.get("villaMaps", {}) || {}; url = String(url || "").trim(); if (/^https?:\/\/\S+$/.test(url)) m[name] = url; else if (!url) delete m[name]; else return; store.set("villaMaps", m); }
+  function villaLabel(v) { return v.name + " (" + v.rooms + ")"; }
+  function villaFind(name) { return (ST.villas || []).filter(function (v) { return villaLabel(v) === name || v.name === name; })[0] || null; }
+  function villaProfitOf(p) { var n = parseInt(p, 10), ok = ST.villaProfits || [50, 40]; return ok.indexOf(n) >= 0 ? n : (+ST.villaProfit || 50); }
+  function monthBefore(iso) { // 체크인 한 달 전 같은 날(그 달에 없는 날이면 그 달 마지막 날)
+    var p = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || ""); if (!p) return "";
+    var y = +p[1], m = +p[2] - 1; if (m < 1) { m = 12; y--; }
+    var last = new Date(y, m, 0).getDate(), d = Math.min(+p[3], last);
+    return y + "-" + ("0" + m).slice(-2) + "-" + ("0" + d).slice(-2);
+  }
+  /* o = { d: 풀빌라 자료, nights, profit, checkin, late } → 금액 전부 */
+  function villaCalc(o) {
+    var d = o.d, n = Math.max(1, parseInt(o.nights, 10) || 1), p = villaProfitOf(o.profit), late = villaUsdNum(o.late);
+    var sell = d.net + p, room = sell * n, netAll = d.net * n, half = d.dep === "half", due = "", full = false, dep, vDep;
+    if (half) { due = monthBefore(o.checkin); full = !!(due && due <= today()); dep = full ? room : Math.ceil(room / 2); vDep = full ? netAll : Math.ceil(netAll / 2); }
+    else { dep = Math.min(room, d.net + p * n); vDep = d.net; }
+    return { d: d, nights: n, profit: p, sell: sell, direct: d.net + (+ST.villaDirectAdd || 100), room: room, late: late, total: room + late, half: half, due: due, full: full,
+      dep: dep + late, bal: room - dep, vDep: vDep + late, vBal: netAll - vDep, netAll: netAll, profitTotal: p * n, checkin: o.checkin || "" };
+  }
+  function villaInfo(e) {
+    var d = villaFind(e.vName), ad = parseInt(e.vAdults, 10) || 0, kd = parseInt(e.vKids, 10) || 0;
+    var c = d ? villaCalc({ d: d, nights: e.vNights, profit: e.vProfit, checkin: e.date, late: e.vLate }) : null;
+    return { d: d, c: c, nights: Math.max(1, parseInt(e.vNights, 10) || 1), adults: ad, kids: kd, pax: ad + kd, map: String(e.vMap || "").trim() || (d && (d.map || villaSavedMap(d.name))) || "" };
+  }
+  function villaPax(x, e) { return x.pax ? "성인 " + x.adults + "명" + (x.kids ? " + 아동 " + x.kids + "명" + (String(e.ages || "").trim() ? "(만 " + String(e.ages).replace(/세/g, "").trim() + "세)" : "") : "") : ""; }
+  function villaEntry(shop, e) {
+    var x = villaInfo(e), c = x.c, r = { lines: [], sp: ZERO(), off: ZERO(), net: ZERO(), cost: ZERO(), offKnown: false, noPrice: !c, pax: x.pax || (c ? 1 : 0), shop: shop, extra: [], warns: [], notes: [], villa: x };
+    var W = function (t, hard) { if (!r.warns.some(function (w) { return w.t === t; })) r.warns.push({ t: t, hard: !!hard }); };
+    if (!(ST.villas || []).length) W("풀빌라 목록·넷가가 아직 안 열렸습니다(로그인 필요).", true);
+    else if (!x.d) W("풀빌라를 고르세요.", true);
+    if (c) {
+      var it = { key: "villa", label: c.d.name + " 1박", short: c.d.name, unit: "박", off: { pre: c.direct }, sp: { pre: c.sell }, net: { pre: c.d.net } };
+      r.lines.push({ it: it, n: c.nights });
+      r.sp.pre = c.dep; r.sp.usd = c.half ? 0 : c.bal; // 지금 입금 = 예약금 / 다른 풀빌라 잔금은 체크인 때 풀빌라에 직접(현장)
+      r.net.pre = c.vDep; r.later = c.half ? c.bal : 0; // 더 포트 잔금은 나중에 투윙스로
+      r.profitKnown = true; r.profitKrw = 0; r.profitPhp = 0; r.profitUsd = c.profitTotal;
+      r.refund = c.half ? "예약금을 입금하시면 바로 예약이 확정되며, 예약금과 잔금은 환불되지 않고 취소·변경도 되지 않습니다(풀빌라 규정). 일정이 확정되신 뒤에 예약해 주세요." : "예약금을 입금하시면 바로 예약이 확정되며, 확정 후에는 환불·취소가 되지 않습니다. 일정이 확정되신 뒤에 예약해 주세요.";
+      if (c.full) W("체크인(" + dateKo(c.checkin) + ")까지 한 달이 안 남아 잔금 기한(" + dateKo(c.due) + ")이 지났습니다 — 손님 전액·업체 총 넷가 전부를 지금 받도록 계산했습니다. 업체 규정이 다르면 글을 손으로 고쳐 주세요.", true);
+    } else r.profitKnown = true;
+    r.profitUsd = r.profitUsd || 0; r.profitKrw = r.profitKrw || 0; r.profitPhp = r.profitPhp || 0;
+    r.prepayKrw = 0; r.member = 0; r.payNow = 0;
+    if (!e.date) W("체크인 날짜가 비었습니다 — 날짜를 넣어야 풀빌라에 예약할 수 있습니다.", true);
+    else if (e.date < today()) W("체크인 날짜(" + e.date + ")가 오늘보다 앞입니다 — 날짜를 확인하세요.", true);
+    if (!x.pax) W("인원(성인·아동)을 넣으세요 — 업체 전달폼에 들어갑니다.", false);
+    if (String(e.vLateReq || "").trim() && !(villaUsdNum(e.vLate) > 0)) W("손님이 레이트체크아웃을 적었습니다('" + e.vLateReq + "') — 풀빌라에 요금을 확인해 '레이트체크아웃(달러)' 칸에 넣으세요.", false);
+    return r;
+  }
+  var Villa = {
+    /* 손님 글·업체폼에 같이 쓰는 예약 내용 줄(입금 확인·완료 = 업체 전달폼, 금액 줄만 다름) */
+    rows: function (e) {
+      var x = villaInfo(e), L = [], A = function (k, v) { if (String(v || "").trim()) L.push("· " + k + ": " + String(v).trim()); };
+      A("풀빌라", x.d ? villaLabel(x.d) : "");
+      A("체크인", dateKo(e.date)); A("체크아웃", e.date ? dateKo(addDays(e.date, x.nights)) + " — " + x.nights + "박" : x.nights + "박");
+      A("대표자", state.cust.name); if (showContact(shopById(e.shopId))) A("카카오톡 ID 또는 연락처", state.cust.contact);
+      A("인원", villaPax(x, e)); A("도착 항공편·시간", e.option); A("요청 사항", e.note);
+      return L;
+    },
+    /* ② 견적·입금 안내의 [요금] 줄 — Stay(숙소 화면) 풀빌라 견적도 같이 쓴다 */
+    price: function (c) {
+      var t = "· 공식 요금(업체에 직접 예약하실 때): 1박 " + usd(c.direct) + "\n· " + B + " 스페셜: 1박 " + usd(c.sell) + (c.nights > 1 ? " × " + c.nights + "박 = " + usd(c.room) : "") + "\n";
+      if (c.late) t += "· 레이트체크아웃: " + usd(c.late) + "\n";
+      t += "→ 총 금액 " + usd(c.total) + "\n";
+      if (c.half && !c.full) t += "→ 예약금(지금 입금): " + usd(c.dep) + " — 숙박 금액의 50%" + (c.late ? " + 레이트체크아웃" : "") + "\n→ 잔금: " + usd(c.bal) + " — " + (c.due ? dateKo(c.due) + "(체크인 한 달 전)" : "체크인 한 달 전") + "까지 입금\n  ※ 잔금 한화 금액은 결제하실 때의 현찰 살 때 환율로 다시 안내해 드립니다(오늘 환율 기준 약 " + won(fxKrw(c.bal)) + ").\n"; // 문구는 원장 261130-34 그대로(나중에 내는 잔금만 '약'·'다시 안내')
+      else if (c.half) t += "→ 체크인까지 한 달이 남지 않아 전액(" + usd(c.dep) + ")을 한 번에 입금해 주셔야 예약이 확정됩니다.\n";
+      else if (c.bal) t += "→ 예약금(지금 입금): " + usd(c.dep) + "\n→ 잔금: " + usd(c.bal) + " — 체크인하실 때 풀빌라에 직접 결제\n";
+      else t += "→ 1박 예약이라 전액(" + usd(c.dep) + ")을 예약금으로 입금하시면 예약이 확정됩니다.\n";
+      return t + "  ※ 빌라 한 채 전체 요금이며 조식은 포함되지 않습니다.\n";
+    },
+    /* ③ 입금 확인·완료 — 예약 내용 전부 + 구글맵 위치 */
+    after: function (shop, e) {
+      var x = villaInfo(e), c = x.c, t = "★ " + (x.d ? x.d.name : "풀빌라") + " 예약이 완료되었습니다.\n" + Villa.rows(e).join("\n") + "\n";
+      if (c) {
+        if (c.late) t += "· 레이트체크아웃 요금: " + usd(c.late) + "(입금하신 금액에 포함)\n";
+        t += "· 입금 확인: " + usd(c.dep) + (c.bal ? "" : " (전액)") + "\n";
+        if (c.bal && c.half) t += "· 잔금: " + usd(c.bal) + " — " + (c.due ? dateKo(c.due) : "체크인 한 달 전") + "까지 입금해 주세요(잔금 한화 금액은 결제하실 때의 현찰 살 때 환율로 다시 안내해 드립니다).\n";
+        else if (c.bal) t += "· 잔금: " + usd(c.bal) + " — 체크인하실 때 풀빌라에 직접 결제해 주세요.\n";
+      }
+      if (x.map) t += "· 위치(구글맵): " + x.map + "\n";
+      return t + "※ 빌라 한 채 전체이며 조식은 포함되지 않습니다.\n※ 공항 ↔ 풀빌라 이동 차량은 포함되어 있지 않습니다(필요하시면 공항 픽업도 함께 예약해 드립니다).";
+    },
+    /* ④ 업체 전달폼 — ③과 같은 내용, 금액은 사장님이 업체에 입금하는 것만(손님가·수익·위치 없음) */
+    vendor: function (e) {
+      var x = villaInfo(e), c = x.c, t = "[" + B + " 풀빌라 예약]\n" + Villa.rows(e).join("\n");
+      if (!c) return t;
+      if (c.late) t += "\n· 레이트체크아웃 요금: " + usd(c.late) + "(아래 입금액에 포함)";
+      t += "\n· 예약금(" + B + " 입금): " + usd(c.vDep) + (c.half ? (c.full ? " — 총 " + usd(c.netAll) + " 전액" : " — 총 " + usd(c.netAll) + "의 50%") : " — 1박 요금") + (c.late ? " + 레이트체크아웃" : "");
+      // 잔금 줄(원장 261130-43): 포트는 사장님이 한 달 전에 업체로 보내는 잔금, 그 밖은 손님이 체크인 때 현장 결제
+      if (c.vBal && c.half) t += "\n· 잔금(" + B + " 입금): " + usd(c.vBal) + " — " + (c.due ? dateKo(c.due) + "(체크인 한 달 전)" : "체크인 한 달 전") + "까지 입금";
+      else if (c.vBal) t += "\n· 잔금: " + usd(c.vBal) + " — 손님이 체크인하실 때 현장에서 결제";
+      return t;
+    }
+  };
+
   /* ---------- 손님용·업체용 문안 ---------- */
   var Text = {
-    intro: function (shop) { return "[" + shop.name + "]\n" + shop.tagline + (shop.special ? "\n★ " + B + " 스페셜 혜택: " + shop.special : "") + (shop.post ? "\n▶ " + (shop.postLabel || "상세 안내") + ": " + shop.post : ""); },
+    intro: function (shop, e) {
+      if (shop.villa && e) { var vd = villaFind(e.vName); if (vd) return "[" + villaLabel(vd) + "]\n" + shop.tagline + (vd.note ? " " + vd.note + "." : "") + "\n▶ 상세 안내: " + (vd.post ? "https://cafe.naver.com/freetourincebu/" + vd.post : shop.post); } // 고른 풀빌라의 카페 상세 글(없으면 통합버전)
+      return "[" + shop.name + "]\n" + shop.tagline + (shop.special ? "\n★ " + B + " 스페셜 혜택: " + shop.special : "") + (shop.post ? "\n▶ " + (shop.postLabel || "상세 안내") + ": " + shop.post : ""); },
     price: function (shop) {
       if (shop.rent) return Rent.price(shop);
+      if (shop.villa && (ST.villas || []).length) { // 풀빌라 전체 요금표(1박, 빌라 한 채) — 기본 수익 기준
+        var vp = villaProfitOf(""), vt = "[풀빌라 요금 안내 — 1박, 빌라 한 채 기준]\n\n";
+        ST.villas.forEach(function (v) { vt += "· " + villaLabel(v) + ": 공식 요금 " + usd(v.net + (+ST.villaDirectAdd || 100)) + " → " + B + " 스페셜 " + usd(v.net + vp) + (v.note ? " (" + v.note + ")" : "") + "\n"; });
+        return vt + "\n※ 빌라 한 채 전체 요금이며 조식은 포함되지 않습니다.\n※ 예약금: 더 포트 풀빌라는 총 금액의 50%(잔금은 체크인 한 달 전까지), 다른 풀빌라는 1박 요금 기준이며 정확한 금액은 견적 때 안내해 드립니다.\n※ 예약금을 입금하시면 바로 예약이 확정되며 환불·취소가 되지 않습니다. 일정이 확정되신 뒤에 예약해 주세요.\n※ " + D.priceDate + " 기준 요금이며, 금액은 상담을 진행할 때 한 번 더 확인해 드립니다." + (shop.post ? "\n▶ " + (shop.postLabel || "상세 안내") + ": " + shop.post : "");
+      }
       var t = "[" + shop.name + " 요금 안내]\n", hasOff = shop.items.some(function (it) { return it.off; }), hasSp = shop.items.some(function (it) { return it.sp; });
       if (!hasSp) return t + "\n요금은 상품과 인원에 따라 달라 상담 때 정확히 안내해 드립니다." + (shop.post ? "\n▶ 상세 안내: " + shop.post : "");
       if (hasOff) { t += "\n■ 공식 요금 (업체에 직접 예약하실 때)\n"; shop.items.forEach(function (it) { if (it.off) t += "· " + it.label + ": " + priceStr(it.off) + "\n"; }); }
@@ -587,20 +696,35 @@
     },
     ask: function () {
       var t = "안녕하세요, " + B + "입니다. 문의해 주셔서 감사합니다.\n\n";
-      t += state.cart.map(function (e) { return Text.intro(shopById(e.shopId)); }).join("\n\n");
+      t += state.cart.map(function (e) { return Text.intro(shopById(e.shopId), e); }).join("\n\n");
       t += "\n\n정확한 견적과 예약 가능 여부를 확인해 드릴 수 있도록, 아래 빈칸을 채워서 보내 주시기 바랍니다.\n";
       // '어디서 보고 오셨나요?' 줄은 예약폼 전부에서 뺌(원장 261127-97 업체·261127-105 숙소·풀빌라·솔타나·비비안)
       state.cart.forEach(function (e, i) {
         var shop = shopById(e.shopId);
-        t += "\n■ " + shop.name + "\n" + Text.rows(e, i).filter(function (w) { return w.only !== "quote"; }).map(function (w) { return w.l == null ? w.h + "\n" : w.h + ": " + w.v + "\n"; }).join("");
+        t += "\n■ " + Text.head(e) + "\n" + Text.rows(e, i).filter(function (w) { return w.only !== "quote"; }).map(function (w) { return w.l == null ? w.h + "\n" : w.h + ": " + w.v + "\n"; }).join("");
       });
       return t.trim();
     },
     /* 업체 한 곳의 예약 칸 — 문의 답변(빈칸 양식)과 견적·입금 안내(손님이 채운 예약 내용)가 같은 칸을 쓴다(원장 261127-97).
        한 칸 = { l: 이름, v: 값, h: 문의 답변에 나가는 이름(예시 포함), q: 견적에 나가는 값(채운 것만 나감), only: "ask"(문의 답변에만)·"quote"(견적에만) } */
+    /* ■ 머리줄 이름 — 풀빌라는 고른 풀빌라 이름(룸 수) */
+    head: function (e) { var s = shopById(e.shopId), vd = s.villa ? villaFind(e.vName) : null; return vd ? villaLabel(vd) : s.name; },
     rows: function (e, i) {
       var shop = shopById(e.shopId), mas = shop.cat === "마사지", pt = pickupTimeShop(shop), R = [];
       var A = function (l, v, h, qv, only) { v = v == null ? "" : String(v); R.push({ l: l, v: v, h: h || l, q: qv == null ? v : String(qv), only: only }); };
+      if (shop.villa) { // 풀빌라: 체크인·체크아웃·대표자·인원·아동 나이·항공편·레이트체크아웃·요청 사항(원장 261130-40)
+        var vx = villaInfo(e);
+        if (!vx.d) A("원하시는 풀빌라", "", null, "", "ask");
+        A("체크인 날짜", dateKo(e.date));
+        A("체크아웃 날짜", e.date ? dateKo(addDays(e.date, vx.nights)) + " (" + vx.nights + "박)" : "", "체크아웃 날짜(또는 박수)", e.date ? null : vx.nights + "박");
+        if (!i) { A("대표자 성함", state.cust.name); if (state.cart.some(function (y) { return showContact(shopById(y.shopId)); })) A("카카오톡 ID 또는 연락처", state.cust.contact); }
+        A("인원", vx.pax ? "성인 " + vx.adults + "명" + (vx.kids ? " + 아동 " + vx.kids + "명" : "") : "", "인원(성인 / 아동)");
+        A("아동 만 나이", e.ages, vx.kids || !vx.pax ? null : "아동 만 나이(아이가 있으면)");
+        A("도착 항공편·시간", e.option);
+        A("레이트체크아웃", e.vLateReq || (+e.vLate > 0 ? "원함" : ""), "레이트체크아웃 원하시는지(요금은 풀빌라마다 달라 따로 안내해 드립니다)", null, "ask");
+        A("요청 사항", e.note, "요청 사항(조식·바비큐·공항 픽업 등)");
+        return R;
+      }
       if (shop.rent) { // 렌트카: 날짜·출발·인원·짐·들를 곳·도착·차종·시간·요청 사항(원장 261128-28). 예상 요금은 문의 답변에만(견적엔 [요금]으로)
         var x = rcInfo(e), rr = Calc.entry(e);
         A("이용 날짜", dateKo(e.date));
@@ -654,7 +778,8 @@
         var e = state.cart[i], rdq = isRounds(r.shop, e), shownNote = {};
         // 머리줄 아래에 문의 답변의 예약 내용(날짜·대표자·인원·코스·픽업·요청 사항 등 채운 칸)을 그대로, 그 아래 [요금](원장 261127-97). 날짜·픽업·마사지 시작 시간은 예약 내용 줄로 옮김(감사 PB-B-15)
         var fd = Text.filled(e, i);
-        t += "\n■ " + r.shop.name + (rdq ? " — " + r.lines.length + "라운드" : "") + "\n" + (fd ? fd + "[요금]\n" : "");
+        t += "\n■ " + Text.head(e) + (rdq ? " — " + r.lines.length + "라운드" : "") + "\n" + (fd ? fd + "[요금]\n" : "");
+        if (r.villa) { t += r.villa.c ? Villa.price(r.villa.c) : "→ 풀빌라를 고르면 요금이 나옵니다.\n"; return; } // 풀빌라 요금·예약금·잔금(원장 261130-40)
         r.lines.forEach(function (l) { // 골프 라운드는 줄 앞에 'N라운드 날짜', 뒤에 희망 티업(원장 261125-70). 같은 안내(카트·캐디피 불포함)는 한 번만
           var nt1 = l.it.note && (!rdq || !shownNote[l.it.note]) ? (shownNote[l.it.note] = 1, "  └ " + l.it.note + "\n") : "";
           t += "· " + (l.rd != null ? roundHead(l) + " " : "") + lab(l.it, e) + " " + l.n + unitOf(l.it) + (l.it.sp ? " × (" + priceStr(l.it.sp) + ")" : "") + (l.time ? " · 희망 티업 " + l.time : "") + "\n" + nt1;
@@ -674,12 +799,13 @@
       t += "\n━━━━━━━━━━\n지금 입금하실 금액: " + (noPay ? "없음" : [c.payNow ? won(c.payNow) : "", c.pre ? usd(c.pre) : ""].filter(Boolean).join(" + ")) + "\n"; // 달러만이면 '0원 + 720달러' 대신 '720달러'
       if (c.member) t += "  (투윙스 카페 회원 혜택 " + won(c.member) + " 할인 적용 — 입금 전에 카페 닉네임을 알려 주세요)\n"; // 원장 261125-72·261121-01 ①
       if (c.pre) t += fxLine(c.pre).replace("→ 원화로 입금하실 경우", "→ 달러분(" + usd(c.pre) + ")을 원화로 입금하실 경우") + "\n" + (c.payNow ? "→ 원화 합계: " + won(c.payNow + fxKrw(c.pre)) + "\n" : "");
-      if (c.on || c.usd) t += "현장에서 결제하실 금액: " + onsiteStr({ on: c.on, usd: c.usd }) + " (이용 당일 업체에 직접 결제)\n";
+      if (c.later) t += "나중에 입금하실 잔금: " + usd(c.later) + " (체크인 한 달 전까지 — 잔금 한화 금액은 결제하실 때의 현찰 살 때 환율로 다시 안내)\n"; // 더 포트 풀빌라 잔금(원장 261130-40·261130-34)
+      if (c.on || c.usd) t += "현장에서 결제하실 금액: " + onsiteStr({ on: c.on, usd: c.usd }) + " (" + (c.rows.some(function (r) { return r.villa; }) && c.rows.every(function (r) { return r.villa || (!r.sp.on && !r.sp.usd) || r.shop.prepayOnsite || r.allPrepay; }) ? "체크인하실 때 풀빌라에 직접 결제" : "이용 당일 업체에 직접 결제") + ")\n";
       t += "━━━━━━━━━━\n\n현재 기준 예약 가능합니다.\n";
       var vp = c.rows.filter(function (r) { return r.shop.vendorPays; }).map(function (r) { return r.shop.name; }); // 결제를 업체가 직접 받는 곳(세친구 — 감사 PB-C-12)
       if (noPay) t += vp.length ? "진행을 원하시면 말씀해 주세요. 업체에 예약을 전달해 드리고, " + vp.join("·") + " 결제는 업체에서 직접 안내해 드립니다.\n" : "진행을 원하시면 말씀해 주세요. 바로 예약을 확정해 드립니다.\n";
       else t += "예약을 진행하시려면 아래 계좌로 입금하신 뒤 입금자 성함을 알려 주세요. 입금이 확인되면 예약을 확정해 드립니다.\n\n[한화 입금] " + S.accounts.krw + "\n[페소 입금] " + S.accounts.php.join(" / ") + "\n";
-      var refunds = c.rows.filter(function (r) { return r.shop.refund; }).map(function (r) { return "· " + r.shop.name + ": " + r.shop.refund; });
+      var refunds = c.rows.map(function (r, i) { var rf = r.refund || r.shop.refund; return rf ? "· " + Text.head(state.cart[i]) + ": " + rf : ""; }).filter(Boolean); // 풀빌라는 고른 풀빌라 규정(r.refund)
       if (refunds.length) t += "\n[취소·환불 규정]\n" + refunds.join("\n") + "\n";
       if (c.rows.some(function (r) { return !r.noPrice && r.lines.length; })) t += "\n※ " + D.priceDate + " 기준 요금입니다."; // 요금을 안 낸 견적(세친구·에이스크랩만)에는 기준일을 붙이지 않는다(감사 PB-C-19)
       return t.replace(/\n+$/, "");
@@ -687,6 +813,7 @@
     after: function (shop, name, e) {
       var who = name || "고객";
       if (shop.rent && e) return Rent.after(shop, e);
+      if (shop.villa && e) return Villa.after(shop, e); // 풀빌라: 예약 내용 전부 + 구글맵 위치(원장 261130-40)
       if (shop.afterBy) return reHit(shop.afterBy.match, e && e.option) ? shop.afterBy.yes : shop.afterBy.no; // 어메이징쇼: 솔타나 투숙이면 객실 테이블, 아니면 따로 안내(감사 PB-C-18)
       if (shop.afterText) return shop.afterText;
       if (shop.after === "customer_channel") return "★ " + shop.name + " 예약이 완료되었습니다.\n아래 " + (shop.channelName || shop.name) + " 카카오톡 채널로 연락하셔서 \"" + B + "를 통해 " + eul(shop.name) + " 예약한 " + who + "\"이라고 말씀해 주세요. " + (shop.noPickup ? "이용 시간과 준비물" : "픽업 시간과 준비물") + " 등 상세 내용을 업체에서 바로 안내해 드립니다.\n" + (shop.channel || "(업체 채널 주소 확인 필요)") + (shop.meet ? "\n" + shop.meet : "");
@@ -748,6 +875,7 @@
     },
     vendor: function (e) {
       if (shopById(e.shopId).rent) return Rent.vendor(e); // 렌트카는 현지 업체 — 영어 한 덩어리(원장 261128-28)
+      if (shopById(e.shopId).villa) return Villa.vendor(e); // 풀빌라: 입금 확인·완료와 같은 내용 + 사장님이 업체에 입금하는 금액만(원장 261130-40)
       var shop = shopById(e.shopId), f = D.forms[shop.form], r = Calc.entry(e);
       var sc = showContact(shop);
       return f.title.replace("{shop}", shop.name) + "\n" + f.lines.filter(function (l) { return (sc || (l[1] !== "contact" && l[1] !== "phone")) && !(shop.noPickup && /^(pickup|drop)/.test(l[1])) && !((l[1] === "ages" || l[1] === "flight") && !Text.vendorValue(l[1], e, r)); }).map(function (l) { return l[0].replace(sc ? "" : " & 연락처", "") + ": " + Text.vendorValue(l[1], e, r); }).join("\n");
@@ -968,20 +1096,24 @@
     villaAsk: function () {
       var v = state.stay.villa, c = Stay.villa();
       return "안녕하세요, " + B + "입니다. 문의해 주셔서 감사합니다.\n예약 가능 여부를 확인해 드릴 수 있도록, 아래 빈칸을 채워서 보내 주시기 바랍니다.\n\n" +
-        ["풀빌라: " + c.d.name + " (" + c.d.rooms + ")", "체크인 날짜: " + dateKo(v.checkin), "박수: " + c.nights + "박", "인원(성인 / 아동은 만 나이): ", "대표자 성함: " + (state.stay.cust.name || ""),
+        ["풀빌라: " + villaLabel(c.d), "체크인 날짜: " + dateKo(v.checkin), "체크아웃 날짜(또는 박수): " + (v.checkin ? dateKo(addDays(v.checkin, c.nights)) + " (" + c.nights + "박)" : c.nights + "박"), "인원(성인 / 아동): ", "아동 만 나이(없으면 '없음'): ", "대표자 성함: " + (state.stay.cust.name || ""),
           "카카오톡 ID 또는 연락처: " + (state.stay.cust.contact || ""), "도착 항공편·도착 시간: ", "요청 사항(조식·바비큐·공항 픽업 등): "].join("\n");
     },
+    /* 풀빌라 — 1박 수익은 50·40 중 사장님이 고르고(원장 261130-40), 예약금은 더 포트 50% / 그 밖 1박치(견적·예약 작성과 같은 villaCalc) */
     villa: function () {
-      var v = state.stay.villa, d = ST.villas[+v.idx] || ST.villas[0], nights = Math.max(1, +v.nights || 1), blank = v.profit === "" || v.profit == null || isNaN(+v.profit), profit = blank ? (+ST.villaProfit || 0) : +v.profit;
-      // 수익 칸을 비우면 기본값(넷가 그대로 나가지 않게), 0보다 작으면 복사 잠금, 20달러 미만이면 경고(감사 PB-D-07)
-      var lock = profit < 0 ? ["1박 수익이 " + profit + "달러입니다 — 넷가보다 싸게 나갑니다. 수익을 0 이상으로 고치세요(기본 " + ST.villaProfit + "달러)."] : [], warn = !lock.length && profit < 20 ? ["1박 수익이 " + profit + "달러입니다(기본 " + ST.villaProfit + "달러·때로 40달러). 맞는지 확인하세요."] : [];
-      return { d: d, nights: nights, blank: blank, lock: lock, warn: warn, direct: d.net + ST.villaDirectAdd, sell: d.net + profit, profit: profit * nights, total: (d.net + profit) * nights };
+      var v = state.stay.villa, d = ST.villas[+v.idx] || ST.villas[0];
+      var c = villaCalc({ d: d, nights: v.nights, profit: v.profit, checkin: v.checkin, late: 0 }), warn = [];
+      if (c.full) warn.push("체크인까지 한 달이 안 남아 더 포트 잔금 기한(" + dateKo(c.due) + ")이 지났습니다 — 전액을 한 번에 받도록 계산했습니다.");
+      if (v.checkin && v.checkin < today()) warn.push("체크인 날짜(" + v.checkin + ")가 오늘보다 앞입니다 — 날짜를 확인하세요.");
+      c.lock = []; c.warn = warn; c.blank = false;
+      return c;
     },
     villaText: function () {
       var v = state.stay.villa, c = Stay.villa();
-      return "안녕하세요, " + B + "입니다. 문의하신 풀빌라 요금을 안내해 드립니다.\n\n■ " + c.d.name + " (" + c.d.rooms + ")\n" + (v.checkin ? "체크인 " + dateKo(v.checkin) + " · " : "") + c.nights + "박\n" +
-        "· 공식 요금(업체에 직접 예약하실 때): 1박 " + usd(c.direct) + "\n· " + B + " 스페셜: 1박 " + usd(c.sell) + (c.nights > 1 ? " × " + c.nights + "박 = " + usd(c.total) : "") + "\n" + fxLine(c.total) + "\n\n" +
-        "※ 빌라 한 채 전체 요금입니다(조식 불포함).\n※ 예약금 규정은 풀빌라마다 달라 상담 때 안내해 드립니다. 예약금을 입금하시면 바로 예약이 확정되며, 확정 후에는 환불이 되지 않습니다.\n※ " + D.priceDate + " 기준 요금이며, 날짜와 인원에 따라 달라질 수 있어 예약을 진행할 때 한 번 더 확인해 드립니다.\n\n예약을 원하시면 날짜와 인원(성인·아동 만 나이)을 알려 주세요. 예약 가능 여부를 확인한 뒤 바로 안내해 드리겠습니다.";
+      return "안녕하세요, " + B + "입니다. 문의하신 풀빌라 요금을 안내해 드립니다.\n\n■ " + villaLabel(c.d) + "\n" + (v.checkin ? "체크인 " + dateKo(v.checkin) + " · " : "") + c.nights + "박\n" +
+        Villa.price(c) + fxLine(c.dep).replace("→ 원화로 입금하실 경우", "→ 예약금(" + usd(c.dep) + ")을 원화로 입금하실 경우") + "\n\n" +
+        "※ " + (c.half ? "예약금을 입금하시면 바로 예약이 확정되며, 예약금과 잔금은 환불되지 않고 취소·변경도 되지 않습니다(풀빌라 규정)." : "예약금을 입금하시면 바로 예약이 확정되며, 확정 후에는 환불·취소가 되지 않습니다.") + " 일정이 확정되신 뒤에 예약해 주세요.\n" +
+        "※ " + D.priceDate + " 기준 요금이며, 날짜와 인원에 따라 달라질 수 있어 예약을 진행할 때 한 번 더 확인해 드립니다.\n\n예약을 원하시면 날짜와 인원(성인·아동 만 나이)을 알려 주세요. 예약 가능 여부를 확인한 뒤 바로 안내해 드리겠습니다.";
     },
     sol: function () {
       var s = state.stay.sol, p = ST.soltana.filter(function (x) { return x.key === s.key; })[0] || ST.soltana[0], tier = ST.soltanaTiers.filter(function (x) { return x.key === s.tier; })[0] || ST.soltanaTiers[0], off = ST.soltanaTiers[0], A = ST.soltanaAdd;
@@ -1115,7 +1247,7 @@
     booking: function () {
       var st = state.stay, tab = st.tab, o;
       if (tab === "resort") { var c = Stay.resort(), r = st.resort, dyn = c.lines.some(function (x) { return x.dynN; }), noP = c.all || dyn; o = { label: (r.name || "숙소") + " " + c.nights + "박", date: r.checkin, nights: c.nights, payText: c.all ? "객실 미정" : dyn ? "요금 확인 중" : Stay.money(c.total, c.cur), profitPhp: noP || c.cur !== "PHP" ? 0 : c.profit, profitUsd: noP || c.cur !== "USD" ? 0 : c.profit }; } // 다이나믹 요금은 장부에 '요금 확인 중'·수익 0(감사 PB-D-11)
-      else if (tab === "villa") { var v = Stay.villa(); o = { label: v.d.name + " " + v.nights + "박", date: st.villa.checkin, nights: v.nights, payText: usd(v.total), profitPhp: 0, profitUsd: v.profit }; }
+      else if (tab === "villa") { var v = Stay.villa(); o = { label: v.d.name + " " + v.nights + "박", date: st.villa.checkin, nights: v.nights, payText: usd(v.total), profitPhp: 0, profitUsd: v.profitTotal }; }
       else if (tab === "viv") { var w = Stay.viv(); o = { label: "비비안 " + w.p.name + " " + w.rooms + "객실", date: w.inDate || w.outDate, nights: 1, payText: usd(w.room) + (w.addPhp ? " + " + peso(w.addPhp) : ""), profitPhp: w.profitPhp, profitUsd: w.profitUsd }; } // 수익 = 손님가(달러) − 원가(페소), 다른 통화는 '− ○페소'로(profitStr)
       else { var s = Stay.sol(); o = { label: "솔타나 " + s.p.name + " " + s.rooms + "객실", date: st.sol.checkin, nights: s.nights || 1, payText: usd(s.total), profitPhp: 0, profitUsd: 0, own: true }; }
       return o;
@@ -1269,6 +1401,15 @@
         e.rounds = x.rounds.map(function (rd) { var g = shop.rounds.filter(function (y) { return y[0] === rd.course || new RegExp(y[2], "i").test(rd.course || ""); })[0]; return { date: /^\d{4}-\d{2}-\d{2}$/.test(rd.date || "") ? rd.date : "", course: g ? g[0] : "", pax: +rd.pax ? String(+rd.pax) : "", time: rd.time || "" }; });
         e.q = {}; e.date = entryDates(e)[0] || e.date; n += e.rounds.length;
       }
+      if (shop.villa) { // 풀빌라는 메뉴가 없어 AI 메모·숙소 쪽 인원에서 풀빌라·인원·박수를 옮긴다(원장 261130-40)
+        var vt = ((x.note || "") + " " + (x.paxText || "") + " " + (x.option || "")), vq = vt.replace(/\s+/g, "").toUpperCase();
+        var va = /(?:성인|어른|대인)\D{0,3}(\d+)/.exec(vt), vk = /(?:아동|아이|어린이|소인)\D{0,3}(\d+)/.exec(vt), vb = /(\d+)\s*박/.exec(vt);
+        var vh = (ST.villas || []).filter(function (y) { var kk = villaKey(y.name); return kk.length >= 2 && vq.indexOf(kk) >= 0; })[0];
+        if (vh && !e.vName) { e.vName = villaLabel(vh); n++; }
+        if (!e.vAdults && (va || (stayRes && +stayRes.adults))) { e.vAdults = (va ? +va[1] : +stayRes.adults) + "명"; n++; }
+        if (!e.vKids && (vk || (stayRes && +stayRes.kids))) { e.vKids = (vk ? +vk[1] : +stayRes.kids) + "명"; n++; }
+        if (vb || (stayRes && +stayRes.nights)) { e.vNights = (vb ? +vb[1] : +stayRes.nights) + "박"; n++; }
+      }
       if (shop.paxText && !e.paxText) {
         var px = paxFrom(x.note) || (stayRes && +stayRes.adults ? "성인 " + stayRes.adults + "명" + (+stayRes.kids ? " 아동 " + stayRes.kids + "명" + (stayRes.kidAges ? "(만 " + stayRes.kidAges + "세)" : "") : "") : "");
         if (px) { e.paxText = px; n++; }
@@ -1292,11 +1433,49 @@
     e.date = entryDates(e)[0] || e.date;
     return n;
   }
+  /* 풀빌라 칸 읽기(원장 261130-40) — ① 문의 답변 양식 줄: 풀빌라·체크인 날짜·체크아웃 날짜(또는 박수)·인원·아동 만 나이·도착 항공편·레이트체크아웃·요청 사항 */
+  function villaKey(name) { return String(name || "").replace(/\(.*?\)/g, "").replace(/풀빌라/g, "").replace(/\s+/g, "").toUpperCase(); }
+  function parseVilla(e, k, v) {
+    var sq = v.replace(/\s+/g, "").toUpperCase(), d, m;
+    if (/레이트/.test(k)) { if (!/^(없음|없어요|아니요|x|no)$/i.test(v)) e.vLateReq = v; return 1; } // '레이트체크아웃'이 체크아웃 줄로 읽히지 않게 먼저
+    if (/체크아웃|박수/.test(k)) {
+      if ((m = /(\d+)\s*박/.exec(v))) { e.vNights = +m[1] + "박"; return 1; }
+      d = parseDate(v); if (d && e.date) { var dd = Math.round((new Date(d + "T00:00:00") - new Date(e.date + "T00:00:00")) / 86400000); if (dd > 0 && dd < 60) { e.vNights = dd + "박"; return 1; } }
+      if (d) { e.vOut = d; return 1; } // 체크인 줄이 뒤에 오면 그때 박수를 맞춘다
+      if (/^\d+$/.test(v)) { e.vNights = +v + "박"; return 1; }
+      return 0;
+    }
+    if (/체크인|날짜|일정/.test(k)) {
+      d = parseDate(v); if (!d) return 0; e.date = d;
+      if (e.vOut) { var d2 = Math.round((new Date(e.vOut + "T00:00:00") - new Date(d + "T00:00:00")) / 86400000); if (d2 > 0 && d2 < 60) e.vNights = d2 + "박"; e.vOut = ""; }
+      return 1;
+    }
+    if (/풀빌라|빌라|숙소/.test(k)) {
+      var hit = (ST.villas || []).filter(function (x) { return sq.indexOf(villaLabel(x).replace(/\s+/g, "").toUpperCase()) >= 0; })[0] ||
+        (ST.villas || []).filter(function (x) { var kk = villaKey(x.name); return kk.length >= 2 && sq.indexOf(kk) >= 0; })[0];
+      if (hit) { e.vName = villaLabel(hit); return 1; }
+      e.note = (e.note ? e.note + ". " : "") + "손님이 적은 풀빌라: " + v; return 1; // 목록에서 못 찾음 — 요청 사항에 남기고 풀빌라 칸은 사장님이 고른다
+    }
+    if (/나이/.test(k)) { if (!/없음|없어|x/i.test(v)) e.ages = v.replace(/세/g, "").trim(); return 1; }
+    if (/인원/.test(k)) {
+      var a = /(?:성인|어른|대인)\D{0,3}(\d+)/.exec(v), c = /(?:아동|아이|어린이|소인|키즈)\D{0,3}(\d+)/.exec(v), n = 0;
+      if (a) { e.vAdults = +a[1] + "명"; n++; } else if (!c && (m = /(\d+)\s*명/.exec(v))) { e.vAdults = +m[1] + "명"; n++; }
+      if (c) { e.vKids = +c[1] + "명"; n++; }
+      var ag = /만\s*([\d,\s·세]+)/.exec(v); if (ag && !e.ages) e.ages = ag[1].replace(/세/g, "").trim();
+      return n;
+    }
+    if (/항공|편명|도착/.test(k)) { e.option = v; return 1; }
+    if (/요청|특이|기타|비고/.test(k)) { e.note = v; return 1; }
+    return 0;
+  }
   function parsePaste(text) {
     var cur = null, hits = 0;
     text.split(/\r?\n/).forEach(function (line) {
       var head = /^\s*■\s*(.+)$/.exec(line);
-      if (head) { var hd = head[1].replace(/[(（].*$/, '').replace(/[—–-].*$/, '').replace(/ /g, ''); cur = state.cart.filter(function (e) { var nm = shopById(e.shopId).name, nb = nm.replace(/[(（].*$/, '').replace(/ /g, ''); return head[1].indexOf(nm) >= 0 || (hd.length >= 2 && (nb.indexOf(hd) >= 0 || hd.indexOf(nb) >= 0)); })[0] || null; return; }
+      if (head) { var hd = head[1].replace(/[(（].*$/, '').replace(/[—–-].*$/, '').replace(/ /g, ''); cur = state.cart.filter(function (e) { var nm = shopById(e.shopId).name, nb = nm.replace(/[(（].*$/, '').replace(/ /g, ''); return head[1].indexOf(nm) >= 0 || (hd.length >= 2 && (nb.indexOf(hd) >= 0 || hd.indexOf(nb) >= 0)); })[0] ||
+          state.cart.filter(function (e) { var hv = head[1].replace(/\s+/g, "").toUpperCase(); return shopById(e.shopId).villa && (ST.villas || []).some(function (x) { var kk = villaKey(x.name); return kk.length >= 2 && hv.indexOf(kk) >= 0; }); })[0] || null;
+        if (cur && shopById(cur.shopId).villa && !villaFind(cur.vName)) { var hvq = head[1].replace(/\s+/g, "").toUpperCase(), hvv = (ST.villas || []).filter(function (x) { var kk = villaKey(x.name); return kk.length >= 2 && hvq.indexOf(kk) >= 0; })[0]; if (hvv) { cur.vName = villaLabel(hvv); hits++; } }
+        return; } // '■ 샤이닝 (5룸)'처럼 풀빌라 이름이 머리글이면 풀빌라 칸으로(비어 있으면 그 풀빌라로 고름)
       var m = /^((?:[^:：(]|\([^)]*\))+)[:：]\s*(.*)$/.exec(line) || /^([^:：]+)[:：]\s*(.*)$/.exec(line); // 칸 이름 괄호 안의 콜론('메뉴(예: 세트A …)')은 건너뛴다
       if (!m) { if (line.trim()) (cur ? [cur] : state.cart).forEach(function (e) { var sh = shopById(e.shopId); if (sh.items.length > 5 || sh.cat === "마사지") hits += parseMenu(sh, e, line); }); return; }
       var k = m[1], v = m[2].trim(); if (!v) return;
@@ -1305,6 +1484,7 @@
       if (/카카오|카톡|연락처|전화|휴대폰/.test(k)) { state.cust.contact = v; hits++; return; }
       targets.forEach(function (e) {
         var shop = shopById(e.shopId);
+        if (shop.villa) { hits += parseVilla(e, k, v); return; } // 풀빌라 칸(원장 261130-40)
         if (shop.rounds && /^\s*\d+\s*라운드/.test(k)) { hits += parseRound(shop, e, Math.max(0, parseInt(k, 10) - 1), v); return; } // 골프 'N라운드: 날짜 / 골프장 / 인원 / 티업'(원장 261125-70)
         if (/보모|시터/.test(k)) { if (!shop.sitter) return; var sm = /(\d{2,3})\s*분/.exec(v), sn = /(\d+)\s*명/.exec(v), so = sm ? sitterOpts(shop).filter(function (o) { return parseInt(o, 10) === +sm[1]; })[0] : null; if (so) { e.sitter = so; e.sitterN = (sn ? Math.min(3, Math.max(1, +sn[1])) : 1) + "명"; hits++; } }
         else if (/날짜|일정/.test(k)) { var d = parseDate(v); if (d) { e.date = d; hits++; } }
@@ -1406,6 +1586,9 @@
       var pk = !it.sp ? 0 : cm ? Math.round(g(it.sp, "dep") * cm) : g(it.sp, "dep") - g(net, "dep"), pp = !it.sp ? 0 : cm ? Math.round(g(it.sp, "on") * cm) : g(it.sp, "on") - g(net, "on"), pu = !it.sp ? 0 : cm ? Math.round(g(it.sp, "usd") * cm) : g(it.sp, "pre") + g(it.sp, "usd") - g(net, "pre") - g(net, "usd");
       return "<tr><td>" + esc(it.label) + '</td><td class="off">' + (it.off ? priceStr(it.off) : "-") + '</td><td class="sp">' + priceStr(it.sp) + "</td>" + (nv ? "<td>" + (s.rent ? "아래 표" : s.noNet || !net ? "미입력" : cm ? "커미션 " + (cm * 100) + "%" : priceStr(net)) + "</td><td><b>" + (s.noNet || !net ? "-" : profitStr(pk, pp, pu)) + "</b></td>" : "") + "</tr>";
     }).join("");
+    if (s.villa) rows = (ST.villas || []).length ? ST.villas.map(function (v) { var dp = villaProfitOf(""); // 풀빌라 목록(1박, 빌라 한 채) — 손님가는 기본 수익으로, 견적 칸에서 50/40을 고른다
+      return "<tr><td>" + esc(villaLabel(v)) + (v.dep === "half" ? " · 예약금 50%" : "") + '</td><td class="off">' + usd(v.net + (+ST.villaDirectAdd || 100)) + '</td><td class="sp">' + usd(v.net + dp) + "</td>" + (nv ? "<td>" + usd(v.net) + "</td><td><b>1박 " + usd(dp) + "</b>(또는 " + (ST.villaProfits || [50, 40]).filter(function (n) { return n !== dp; }).map(usd).join("·") + ")</td>" : "") + "</tr>"; }).join("")
+      : '<tr><td colspan="3">🔒 풀빌라 요금은 로그인 후에 보입니다.</td></tr>';
     return '<button class="btn sm ghost" data-view="home">← 목록</button>' +
       '<div class="card" style="margin-top:10px"><div class="cat">' + s.cat + "</div><h1>" + esc(s.name) + "</h1><p>" + esc(s.tagline) + '</p><div class="row"><button class="btn ' + (inCart(s.id) ? "ghost" : "gold") + ' grow" data-cart="' + s.id + '">' + (inCart(s.id) ? "견적에서 빼기" : "견적에 담기") + '</button>' + (state.cart.length ? '<button class="btn grow" data-view="quote">견적 작성으로 →</button>' : "") + "</div></div>" +
       '<div class="card" style="margin-top:10px"><div class="row"><h2 class="grow">요금</h2>' + (PRIV.ok ? '<button class="btn sm ' + (nv ? "" : "ghost") + '" id="toggleNet">' + (nv ? "넷가 숨기기" : "넷가 보기") + "</button>" : '<span class="note">🔒 넷가는 로그인 후</span>') + '</div><div class="scroll"><table><tr><th>구분</th><th>공식 요금</th><th>' + B + " 스페셜</th>" + (nv ? "<th>넷가(내부)</th><th>1인 수익</th>" : "") + "</tr>" + rows + "</table></div>" + (nv && s.rent ? rentNetTable(s) : "") +
@@ -1481,6 +1664,25 @@
       '<p class="note" style="margin:4px 0 0"><b>' + esc(sum) + "</b></p>" +
       (cmp ? '<div data-key="rccmp_' + s.id + '" style="margin-top:8px;background:var(--greenbg);border-radius:10px;padding:8px 10px"><p class="note" style="margin:0">' + esc(cmp.line) + '</p><p class="note" style="margin:3px 0 0;color:var(--green);font-weight:700">' + (cmp.cheaper ? "💰 " : "") + esc(cmp.tip) + "</p></div>" : "") + "</div>";
   }
+  /* 풀빌라 견적 칸(원장 261130-40) — 빌라·체크인·박수·1박 수익(50/40, 사장님이 고름)·인원·항공편. 아래 요약은 사장님 화면에만 */
+  function villaCard(s, e, i, r) {
+    var x = r.villa || villaInfo(e), c = x.c, nn = function (a, b, u) { var o = []; for (var k = a; k <= b; k++) o.push(k + u); return o; };
+    var vs = (ST.villas || []).map(villaLabel), sum = "";
+    if (c) sum = "손님 총 " + usd(c.total) + " · 지금 받을 예약금 " + usd(c.dep) + (c.bal ? " · 잔금 " + usd(c.bal) + (c.half ? "(" + (c.due ? dateKo(c.due) : "체크인 한 달 전") + "까지 " + B + "로)" : "(체크인 때 풀빌라에 직접)") : " (전액)") +
+      " · 사장님이 업체에 보낼 돈 " + usd(c.vDep) + (c.half && c.vBal ? "(잔금 받은 뒤 업체 잔금 " + usd(c.vBal) + " 더)" : "") + " · 수익 " + usd(c.profitTotal) + "(1박 " + usd(c.profit) + " × " + c.nights + "박)";
+    return '<div class="card" data-key="cart_' + s.id + '" style="margin-top:10px"><div class="row"><div class="grow"><div class="cat">' + s.cat + "</div><h2>" + esc(x.d ? villaLabel(x.d) : s.name) + '</h2></div><button class="btn sm danger" data-cart="' + s.id + '">빼기</button></div>' +
+      '<p class="note">★ 견적 필수: 풀빌라·체크인 날짜·박수. 더 포트는 총액의 50%가 예약금(잔금은 체크인 한 달 전까지), 다른 풀빌라는 1박치(넷가 1박 + 수익×박수)가 예약금입니다.</p>' +
+      '<div class="grid2">' + field(e, i, "vName", "풀빌라 ★", "", vs) + field(e, i, "date", "체크인 날짜 ★", "date") +
+      field(e, i, "vNights", "박수 ★", "", nn(1, 30, "박")) + field(e, i, "vProfit", "1박 수익(사장님이 고름)", "", (ST.villaProfits || [50, 40]).map(function (n) { return n + "달러"; })) +
+      field(e, i, "vAdults", "성인", "", nn(1, 40, "명")) + field(e, i, "vKids", "아동", "", nn(0, 20, "명")) +
+      field(e, i, "ages", "아동 만 나이 (예: 5, 8)") + field(e, i, "option", "도착 항공편·시간 (예: 7C2405 22:30)") +
+      field(e, i, "vLateReq", "손님 레이트체크아웃 요청(있으면)") + field(e, i, "vLate", "레이트체크아웃 요금(달러 숫자 — 풀빌라에 확인한 금액)") + "</div>" +
+      (x.d && !x.d.map ? '<div style="margin-top:10px">' + field(e, i, "vMap", "구글맵 위치 링크(선택 — " + (villaSavedMap(x.d.name) ? "저장된 링크 있음, 바꿀 때만 넣기" : "넣으면 저장돼 다음 견적에도 나오고 ③ 입금 확인·완료 글에 들어감") + ")") + "</div>" : "") + // 자료에 구글맵이 있는 풀빌라는 칸을 안 보인다
+      '<div style="margin-top:10px"><label>요청 사항(손님 글·업체폼에 들어감)</label><textarea data-e="' + i + '" data-k="note" style="min-height:60px">' + esc(e.note) + "</textarea></div>" +
+      '<div data-key="rules_' + s.id + '">' + (r.warns || []).map(function (w) { return '<p class="warn' + (w.hard ? " big" : "") + '">' + (w.hard ? "🚨 " : "⚠ ") + esc(w.t) + "</p>"; }).join("") + "</div>" +
+      (x.d ? '<div class="scroll" style="margin-top:8px"><table><tr><th>1박</th><th>넷가(내부)</th><th>공식 요금</th><th>' + B + " 스페셜</th></tr><tr><td>" + esc(x.d.name) + "</td><td>" + usd(x.d.net) + '</td><td class="off">' + usd(x.d.net + (+ST.villaDirectAdd || 100)) + '</td><td class="sp">' + usd(x.d.net + (c ? c.profit : villaProfitOf(e.vProfit))) + "</td></tr></table></div>" + (x.d.note ? '<p class="note">' + esc(x.d.note) + "</p>" : "") : "") +
+      (sum ? '<p class="note" style="margin:8px 0 0"><b>' + esc(sum) + "</b></p>" : "") + "</div>";
+  }
   /* 골프 라운드 칸: data-rd="견적번호.라운드번호.칸" (원장 261125-70) */
   function setRd(path, v) { var p = path.split("."), e = state.cart[+p[0]]; if (!e || !e.rounds || !e.rounds[+p[1]]) return; e.rounds[+p[1]][p[2]] = v; e.date = entryDates(e)[0] || ""; }
   function roundsBox(s, e, i, r) {
@@ -1508,6 +1710,7 @@
     state.cart.forEach(function (e, i) {
       var s = shopById(e.shopId), r = c.rows[i], mas = s.cat === "마사지", pt = pickupTimeShop(s), noAge = (mas && !kidIn(s, e)) || s.noAges; // 마사지도 아동 코스를 담으면 나이 칸(감사 PB-B-20)
       if (s.rent) { h += rentCard(s, e, i, r); return; } // 렌트카 전용 칸(원장 261128-28)
+      if (s.villa) { h += villaCard(s, e, i, r); return; } // 풀빌라 전용 칸(원장 261130-40)
       h += '<div class="card" data-key="cart_' + s.id + '" style="margin-top:10px"><div class="row"><div class="grow"><div class="cat">' + s.cat + "</div><h2>" + esc(s.name) + '</h2></div><button class="btn sm danger" data-cart="' + s.id + '">빼기</button></div>' +
         '<p class="note">★ 견적 필수: 날짜·인원' + (mas ? "·코스" : "") + ". 나머지는 예약 확정 때 채워도 됩니다.</p>" +
         (isRounds(s, e) ? roundsBox(s, e, i, r) :
@@ -1614,12 +1817,13 @@
       var v = st.villa, vc = Stay.villa();
       h += '<div class="card" style="margin-top:10px"><h2>풀빌라 (공식 = 넷가+' + ST.villaDirectAdd + "달러, 손님가 = 넷가+수익)</h2>" +
         sSelect(["villa", "idx"], "풀빌라", ST.villas.map(function (x, i) { return [i, x.name + " · " + x.rooms]; })) +
-        '<div class="grid2" style="margin-top:10px">' + sInput(["villa", "checkin"], "체크인", "date") + sInput(["villa", "nights"], "박수", "number", ' min="1"') + sInput(["villa", "profit"], "1박 수익(달러, 기본 50·때로 40)", "number") + "</div>" +
+        '<div class="grid2" style="margin-top:10px">' + sInput(["villa", "checkin"], "체크인", "date") + sInput(["villa", "nights"], "박수", "number", ' min="1"') + sSelect(["villa", "profit"], "1박 수익(사장님이 고름)", (ST.villaProfits || [50, 40]).map(function (n) { return [n, n + "달러"]; })) + "</div>" +
         '<div class="scroll" style="margin-top:10px"><table><tr><th>구분</th><th>1박</th></tr><tr><td>넷가(내부)</td><td>' + usd(vc.d.net) + "</td></tr><tr><td>공식 요금(직세일)</td><td class=\"off\">" + usd(vc.direct) + '</td></tr><tr><td>손님가(' + B + ' 스페셜)</td><td class="sp">' + usd(vc.sell) + "</td></tr></table></div>" +
         (vc.d.note ? '<p class="note">' + esc(vc.d.note) + "</p>" : "") + "</div>" +
-        (vc.lock.length ? '<div class="warn big" data-key="lockbox" style="margin-top:12px;border:2px solid #d00;color:#d00">⛔ 견적 복사를 막았습니다 — 먼저 고치세요<br>• ' + vc.lock.map(esc).join("<br>• ") + "</div>" : "") + (vc.warn.length ? '<p class="warn big" style="margin-top:12px">⚠ ' + vc.warn.map(esc).join("<br>⚠ ") + "</p>" : "") + (vc.blank ? '<p class="note">1박 수익 칸이 비어 기본값 ' + ST.villaProfit + '달러로 계산했습니다.</p>' : "") +
-        '<div class="total" style="margin-top:12px"><small>손님 견적 합계(' + vc.nights + '박)</small><div class="big">' + usd(vc.total) + "</div><small>원화 " + won(fxKrw(vc.total)) + fxNote() + "</small></div>" +
-        '<div class="profit" style="margin-top:8px">예상 수익 ' + usd(vc.profit) + " (손님 글에는 나가지 않습니다)</div>" +
+        (vc.warn.length ? '<p class="warn big" style="margin-top:12px">⚠ ' + vc.warn.map(esc).join("<br>⚠ ") + "</p>" : "") +
+        '<div class="total" style="margin-top:12px"><small>손님 총 금액(' + vc.nights + '박)</small><div class="big">' + usd(vc.total) + "</div><small>지금 받을 예약금 " + usd(vc.dep) + " · 원화 " + won(fxKrw(vc.dep)) + fxNote() + "</small><small>" + (vc.bal ? "잔금 " + usd(vc.bal) + (vc.half ? " — " + (vc.due ? dateKo(vc.due) : "체크인 한 달 전") + "까지 " + B + "로" : " — 체크인 때 풀빌라에 직접") : "전액 예약금") + "</small><small>사장님이 업체에 보낼 돈 " + usd(vc.vDep) + (vc.half ? " (총 넷가 " + usd(vc.netAll) + "의 50%" + (vc.full ? " → 전액" : "") + ")" : " (1박 넷가)") + "</small></div>" +
+        '<div class="profit" style="margin-top:8px">예상 수익 ' + usd(vc.profitTotal) + " (1박 " + usd(vc.profit) + " × " + vc.nights + "박 · 손님 글에는 나가지 않습니다)</div>" +
+        '<div class="row" style="margin-top:10px"><button class="btn gold grow" id="villaToCart">이 풀빌라로 견적·예약 작성 → (① 문의 답변·② 견적·③ 입금 확인·④ 업체 전달폼)</button></div>' +
         '<div class="card" data-key="outcard" style="margin-top:12px">' + outBox("stay_villa_ask", "① 손님께 보낼 예약폼(빈칸 채워 달라는 안내)", Stay.villaAsk()) + outBox("stay_villa", "② 풀빌라 견적", Stay.villaText()) + "</div>";
     }
     if (st.tab === "sol") {
@@ -2000,6 +2204,15 @@
       clearEdited(function (k) { return /^stay_viv/.test(k); }); // 손으로 고친 비비안 안내글은 새 조건으로 다시 만든다
       vivFromSol = vpl; state.stay.tab = "viv"; save(); render(); window.scrollTo(0, 0); return toast("비비안 탭으로 옮겼습니다 — 위 안내를 확인하세요");
     }
+    if (t.id === "villaToCart") { // 숙소 화면 풀빌라 → 견적·예약 작성(①~④ 글, 원장 261130-40)
+      var sv = state.stay.villa, svd = ST.villas[+sv.idx] || ST.villas[0];
+      if (!ensureInCart("villa")) return toast("견적에는 3곳까지 담을 수 있습니다 — 하나를 빼고 다시 누르세요");
+      var ve = state.cart.filter(function (e) { return e.shopId === "villa"; })[0];
+      ve.vName = villaLabel(svd); ve.date = sv.checkin || ""; ve.vNights = Math.max(1, parseInt(sv.nights, 10) || 1) + "박"; ve.vProfit = villaProfitOf(sv.profit) + "달러";
+      if (state.stay.cust.name && !state.cust.name) state.cust.name = state.stay.cust.name;
+      if (state.stay.cust.contact && !state.cust.contact) { state.cust.contact = state.stay.cust.contact; state.cust.useContact = true; }
+      state.tab = "ask"; save(); go("quote"); return toast("견적·예약 작성으로 옮겼습니다 — 인원·항공편을 채우세요");
+    }
     if (t.id === "newStay") {
       if (!confirm("숙소 견적 칸(세 탭 모두)과 붙여넣은 글을 비우고 새 손님 견적을 시작할까요? 장부에 저장한 기록은 그대로 남습니다.")) return;
       vivFromSol = null;
@@ -2178,6 +2391,7 @@
     if (t.id === "ledQ") { state.led.q = t.value; return rerenderKeep("ledQ"); }
     if (d.out) { if (state.editedBase[d.out] == null) state.editedBase[d.out] = LASTGEN[d.out] != null ? LASTGEN[d.out] : ""; state.edited[d.out] = t.value; store.set("edited", state.edited); store.set("editedBase", state.editedBase); return; }
     if (d.c) { state.cust[d.c] = t.value; return refreshQuote(true); }
+    if (d.k === "vMap") { var vme = state.cart[+d.e], vmd = vme && villaFind(vme.vName); if (vmd && !vmd.map) villaSaveMap(vmd.name, t.value); } // 풀빌라 구글맵 링크 저장(원장 261130-43)
     if (d.k && t.tagName !== "SELECT") { state.cart[+d.e][d.k] = t.value; return refreshQuote(true); }
     if (d.rd && t.tagName !== "SELECT") { setRd(d.rd, t.value); return refreshQuote(true); }
     if (d.s && t.tagName !== "SELECT") { var p = d.s.split("."); state.stay[p[0]][p[1]] = t.value; return save(); }
