@@ -220,7 +220,8 @@
     else if (e.date < today()) W("이용 날짜(" + e.date + ")가 오늘보다 앞입니다 — 날짜를 확인하세요.", true);
     [e.time, e.start].forEach(function (v) { (String(v || "").match(/\d{1,2}:\d{2}/g) || []).forEach(function (hm) { var p = hm.split(":"); if (+p[0] > 23 || +p[1] > 59) W("시간 '" + hm + "'이(가) 맞지 않습니다 — 24시간 표기(예: 19:30)로 고치세요.", true); }); });
     /* 공항: 인원에 맞는 차량(1~3인 이노바, 4~8인 밴, 9인+ 2대 — 원장 261118-48·261120-59, 감사 PB-C-13) */
-    if (shop.paxText) {
+    if (shop.paxText && shop.form !== "airport" && !String(e.paxText || "").trim()) W(shop.paxText + " 칸이 비었습니다 — 인원을 넣어야 업체폼에 인원이 나갑니다(원장 261202-55).");
+    if (shop.paxText && shop.form === "airport") {
       var pxs = String(e.paxText || "").replace(/\([^)]*\)/g, ""), pxm = pxs.match(/\d+(?=\s*명)/g) || (/명/.test(pxs) ? [] : pxs.match(/\d+/g) || []), pn = pxm.reduce(function (a, x) { return a + (+x); }, 0), inn = e.q.innova || 0, van = e.q.van || 0, k14 = e.q.krw14 || 0, k58 = e.q.krw58 || 0;
       if (!pn) W("공항 인원 칸이 비었습니다 — 인원을 넣어야 업체에 전달되고 차량이 맞는지 확인됩니다.");
       else if (pn > 8 * van + 3 * inn + 4 * k14 + 8 * k58) W("인원 " + pn + "명인데 차량이 " + [inn ? "이노바 " + inn + "대" : "", van ? "밴 " + van + "대" : "", k14 ? "원화 1~4명 " + k14 + "대" : "", k58 ? "원화 5~8명 " + k58 + "대" : ""].filter(Boolean).join("·") + "입니다 — 이노바는 1~3인, 밴은 4~8인(원화는 1~4명·5~8명), 9명 이상은 2대입니다.", true);
@@ -881,7 +882,7 @@
       if (shopById(e.shopId).villa) return Villa.vendor(e); // 풀빌라: 입금 확인·완료와 같은 내용 + 사장님이 업체에 입금하는 금액만(원장 261130-40)
       var shop = shopById(e.shopId), f = D.forms[shop.form], r = Calc.entry(e);
       var sc = showContact(shop);
-      return f.title.replace("{shop}", shop.name) + "\n" + f.lines.filter(function (l) { return (sc || (l[1] !== "contact" && l[1] !== "phone")) && !(shop.noPickup && /^(pickup|drop)/.test(l[1])) && !((l[1] === "ages" || l[1] === "flight") && !Text.vendorValue(l[1], e, r)) && !(l[1] === "luggage" && shop.noPickup && !e.luggage); }).map(function (l) { return l[0].replace(sc ? "" : " & 연락처", "") + ": " + Text.vendorValue(l[1], e, r); }).join("\n");
+      return f.title.replace("{shop}", shop.name) + "\n" + f.lines.filter(function (l) { return (sc || (l[1] !== "contact" && l[1] !== "phone")) && !(shop.noPickup && /^(pickup|drop)/.test(l[1])) && !((l[1] === "ages" || l[1] === "flight" || l[1] === "paxText") && !Text.vendorValue(l[1], e, r)) && !(l[1] === "luggage" && shop.noPickup && !e.luggage); }).map(function (l) { return l[0].replace(sc ? "" : " & 연락처", "") + ": " + Text.vendorValue(l[1], e, r); }).join("\n");
     }
   };
 
