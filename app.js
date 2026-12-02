@@ -996,14 +996,14 @@
           if (xKids > kxRooms) kxChecks.push("객실당 아동 추가는 1명까지(성인 2명+아동 3명)입니다 — 아동 " + kN + "명 · " + kxRooms + "객실이라 객실을 늘리거나 예약처에 확인하세요.");
           if (adults + ovK > 2 * kxRooms) kxChecks.push("성인 3명 이상+아동 3명은 확인된 조합이 아닙니다(예약처 확인은 성인 2명+아동 3명) — 예약처에 확인하세요.");
           if (kIn && kIn.some(function (a) { return a >= kx.under; })) kxChecks.push("성인 2명+아동 3명은 아동 모두 만 " + kx.under + "세 미만일 때만 됩니다 — 만 " + kIn.filter(function (a) { return a >= kx.under; }).join("·") + "세 아이가 있어 예약처에 확인하세요.");
-          if (+r.ebn > 0) kxChecks.push("아동 추가분(엑스트라 베드+조식)은 자동으로 넣었습니다 — '엑스트라 베드 사용 인원' " + (+r.ebn) + "명이 성인 추가분이 맞는지 확인하세요(아이 몫이면 0으로 두세요).");
+          if (+r.ebn > 0) kxChecks.push("3번째 아동 추가분은 자동으로 넣었습니다 — '엑스트라 베드 사용 인원' " + (+r.ebn) + "명이 성인 추가분이 맞는지 확인하세요(아이 몫이면 0으로 두세요).");
         }
       }
       if (h) (ST.mandatory || []).forEach(function (m) { if (h.name.indexOf(m.match) >= 0 && nights >= m.minNights) m.items.forEach(function (it) { var kc = it.ageLo != null ? cnt(it.ageLo, it.ageHi) : kids, ov = it.ageHi != null ? over(it.ageHi) : 0; if (xKids && it.child && it.name.indexOf("아동 조식") >= 0) kc = Math.max(0, kc - (agesKnown ? xAges.filter(function (a) { return a >= it.ageLo && a <= it.ageHi; }).length : xKids)); extras.push({ name: it.name, adult: it.adult, child: it.child, total: ((adults + ov) * it.adult + kc * it.child) * (m.perNight ? nights : 1), note: m.note + (it.adult ? overNote(it.ageHi) : "") }); }); });
-      if (xKids) extras.push({ name: kx.name + " " + xKids + "명 × " + nights + "박", adult: 0, child: kx.amt, total: xKids * kx.amt * nights, note: kx.note });
+      if (xKids) { var kxAmt = function (a) { var v = kx.tiers[0][2]; kx.tiers.forEach(function (t) { if (a >= t[0] && a <= t[1]) v = t[2]; }); return v; }, kxPer = xAges.length ? xAges.reduce(function (a, g) { return a + kxAmt(g); }, 0) : xKids * kx.tiers[0][2]; extras.push({ name: kx.name + " " + xKids + "명 × " + nights + "박", adult: 0, child: Math.round(kxPer / xKids), total: kxPer * nights, note: kx.note }); }
       var pk = h && r.picks && r.picks[0] ? h.rooms.filter(function (x) { return x.type === r.picks[0].type; })[0] : null, ebn = Math.max(0, +r.ebn || 0);
       var checks = []; if (r.reqNote) infos.push("손님 요청사항: " + r.reqNote);
-      kxChecks.forEach(function (x) { checks.push(x); }); if (xKids && xAges.length) infos.push("아동 추가(2+3) " + xKids + "명은 막내(만 " + xAges.join("·") + "세) 기준으로 계산했습니다 — 예약처 12-02: 1명 추가 = 엑스트라 베드+조식 1박 " + kx.amt + "달러, 나머지 아이 중 만 7세 이상은 아동 조식 10달러.");
+      kxChecks.forEach(function (x) { checks.push(x); }); if (xKids && xAges.length) infos.push("아동 추가(2+3) " + xKids + "명은 막내(만 " + xAges.join("·") + "세) 기준으로 계산했습니다 — TMJ 비고: 3번째 아동 만 7~12세 35달러·만 0~6세 25달러(조식 포함), 1·2번째 아이 중 만 7세 이상은 아동 조식 10달러.");
       if (ageUnknown) checks.push("아동 나이가 입력되지 않았습니다 — 갈라·의무식·아동 조식은 아동 나이로 대상이 갈립니다. 지금은 아동 전원 대상으로 계산했으니 나이를 넣어 확인하세요.");
       if (h) (ST.internalNotes || []).forEach(function (x) { if (h.name.indexOf(x.match) >= 0 && (!x.rooms || ((r.picks || []).length ? r.picks : h.rooms).some(function (q) { return x.rooms.indexOf(q.type) >= 0; }))) checks.push(x.note); }); // rooms: 그 객실을 고른 견적에만(객실을 안 고르면 전체 객실이 나가므로 그 숙소에 해당 객실이 있으면)
       if (h && dates.length) (ST.surWaivers || []).forEach(function (w) { if (w.note && h.name.indexOf(w.match) >= 0 && dates.some(function (dt) { return h.sur.some(function (x) { return dt >= x.from && dt <= x.to && surWaiver(h, x, dt, td) === w; }); }) && checks.indexOf(w.note) < 0) checks.push(w.note); }); // 실제로 면제된 밤이 있을 때만
