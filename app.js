@@ -177,7 +177,14 @@
     var parts = r.lines.map(function (l) { var x = lab(l.it, e).replace(/\(.*\)/, "").trim(); tn.forEach(function (t) { if (x.indexOf(t) === 0) x = x.slice(t.length); }); x = x.replace(/권$/, ""); return { x: x, n: l.n, u: unitOf(l.it) }; });
     return parts.length && parts.every(function (p) { return PAX_WHO.test(p.x); }) ? parts.map(function (p) { return p.x + " " + p.n + p.u; }).join(" + ") : "";
   }
-  function paxVendor(e, r) { var w = paxWho(e, r), ag = e.ages ? "아동 만 나이: " + e.ages : ""; return w ? w + (ag ? " (" + ag + ")" : "") : r.pax + "명" + (ag ? " (" + ag + ")" : ""); }
+  /* 총인원(원장 261203-11): 사람 수 칸(단위 '명')을 2개 이상 고르면 합계를 붙인다. 골프 라운드·차량(대)·건·시간은 빼고 */
+  function paxTotal(shop, e) {
+    if (isRounds(shop, e)) return 0;
+    var L = shop.items.filter(function (it) { return +e.q[it.key] > 0; });
+    if (L.length < 2 || L.some(function (it) { return unitOf(it) !== "명"; })) return 0;
+    return L.reduce(function (a, it) { return a + (+e.q[it.key]); }, 0);
+  }
+  function paxVendor(e, r) { var w = paxWho(e, r), ag = e.ages ? "아동 만 나이: " + e.ages : ""; var tt = w && paxTotal(r.shop, e); return w ? w + (tt ? " (총 " + tt + "명)" : "") + (ag ? " (" + ag + ")" : "") : r.pax + "명" + (ag ? " (" + ag + ")" : ""); }
 
   /* ---------- 업체별 조건 규칙(감사 P4, 11-24) ----------
      혼자 예약 추가금·불가, 패키지 2인 기준, 나이, 휴무 요일, 골프 주말·공휴일 요금, 할인 시간대, 픽드랍 추가금·무료 조건·불가 지역.
@@ -752,7 +759,7 @@
       if (!i) { A("대표자 성함", state.cust.name); if (state.cart.some(function (x) { return showContact(shopById(x.shopId)); })) A("카카오톡 ID 또는 연락처", state.cust.contact); }
       if (mas) {
         if (shop.needStart) A("마사지 시작 희망 시간", e.start);
-        A("인원과 코스", Text.courses(e), "인원과 코스(예: 아로마 90분 2명)");
+        var mt = paxTotal(shop, e); A("인원과 코스", (mt ? "총 " + mt + "명 → " : "") + Text.courses(e), "인원과 코스(예: 아로마 90분 2명)");
         if (kidIn(shop, e)) A("아동 만 나이", e.ages);
         if (shop.optionLabel) A(shop.optionLabel, e.option);
         if (shop.sitter) A("보모 추가", sitterOf(shop, e) ? sitterStr(sitterOf(shop, e)).replace("보모 ", "") : "", "보모 추가(필요하실 때만 — " + shop.sitter.map(function (x) { return x[0] + "분 " + num(x[1]) + "페소"; }).join(" / ") + ")");
@@ -761,8 +768,9 @@
         else if (!pt && !rdAsk) A("시간", "", null, e.time, "quote"); // '시간(필요 시)' 칸 — 문의 답변엔 없고 견적엔 넣었을 때만
         if (shop.optionLabel) A(shop.optionLabel, e.option);
         // 상품이 많은 업체(골프 18·모뉴멘트 8)는 고른 상품만, 아직 안 골랐으면 빈칸 한 줄(감사 PB-C-14). 견적에는 고른 상품만
-        var many = shop.items.length > 6, picked = shop.items.filter(function (it) { return e.q[it.key] > 0; }), pv = picked.map(function (it) { return lab(it, e) + " " + e.q[it.key] + unitOf(it); }).join(" / ");
-        if (!rdAsk) { if (many) A("상품·인원", pv); else A("인원", shop.items.map(function (it) { return lab(it, e) + " " + (e.q[it.key] || "") + unitOf(it); }).join(" / "), null, pv); }
+        var many = shop.items.length > 6, picked = shop.items.filter(function (it) { return e.q[it.key] > 0; }), pv = picked.map(function (it) { return lab(it, e) + " " + e.q[it.key] + unitOf(it); }).join(" / "), pt2 = paxTotal(shop, e);
+        if (pt2) pv += " (총 " + pt2 + "명)";
+        if (!rdAsk) { if (many) A("상품·인원", pv); else A("인원", shop.items.map(function (it) { return lab(it, e) + " " + (e.q[it.key] || "") + unitOf(it); }).join(" / ") + (pt2 ? " (총 " + pt2 + "명)" : ""), null, pv); }
         if (shop.paxText) A(shop.paxText, e.paxText);
         if (!shop.noAges) A("아동 만 나이", e.ages);
       }
