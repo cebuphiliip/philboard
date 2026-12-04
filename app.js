@@ -2114,9 +2114,40 @@
     h += '<p class="note" style="margin-top:10px">조건 차이(서차지·갈라·아동 연령)는 references/필코_TMJ_요금비교_2026-11-16.md D절. 예약 전에는 필코·TMJ 현행가를 한 번 더 확인하세요.</p>';
     return '<button class="btn sm ghost" data-view="stay">← 숙소 견적</button>' + h;
   }
-  var VIEWS = { philco: viewPhilco, paste: viewPaste, shop: viewShop, quote: viewQuote, ledger: viewLedger, stay: viewStay, lib: viewLib, home: viewHome };
+  /* ---------- AI 답장 초안(Supabase 함수 pb-reply — 원장 261201-116·120, 261204-12) ----------
+     손님 메시지(투윙스 카톡 상담 / 솔타나 에어비앤비·아고다 게스트)를 붙여 넣으면 손님 언어로 답장 초안을 만든다.
+     자동으로 보내는 것은 없다 — 사장님이 읽고 고쳐 [복사]해서 직접 보낸다. 로그인한 계정만 부를 수 있다.
+     만든 초안은 이 탭을 닫을 때까지 간직한다(카톡으로 복사하러 다녀와도 남게 — sessionStorage). */
+  var REPLY = { mode: store.get("replyMode", "kakao") === "guest" ? "guest" : "kakao", busy: false, msg: "", res: null };
+  try { REPLY.res = JSON.parse(sessionStorage.getItem("pb_reply_res") || "null"); } catch (e) { }
+  function replyKeep() { try { if (REPLY.res) sessionStorage.setItem("pb_reply_res", JSON.stringify(REPLY.res)); else sessionStorage.removeItem("pb_reply_res"); } catch (e) { } }
+  function replyMsg(m) { REPLY.msg = m; var el = $("#rMsg"); if (el) el.textContent = m; }
+  function viewReply() {
+    var R = REPLY, j = R.res, r = j && j.result, u = j && j.usage, mo = j && j.month, rate = +state.fx || S.usdRate;
+    var h = '<div class="card"><h2 style="margin:0 0 6px">AI 답장 초안</h2>' +
+      '<p class="note" style="margin:0 0 8px">손님 메시지를 붙여 넣으면 손님이 쓴 언어로 답장 초안을 만듭니다. <b>자동으로 보내지 않습니다 — 보내기 전에 꼭 읽고 고쳐 주세요.</b></p>' +
+      '<div class="tabs">' + [["kakao", "투윙스 카톡 손님"], ["guest", "솔타나 게스트(에어비앤비·아고다)"]].map(function (m) { return '<button data-rmode="' + m[0] + '"' + (R.mode === m[0] ? ' class="on"' : "") + ">" + m[1] + "</button>"; }).join("") + "</div>" +
+      '<textarea id="rmsg" style="min-height:160px" placeholder="' + (R.mode === "guest" ? "게스트가 보낸 메시지를 그대로 붙여 넣으세요(영어 등 어느 언어든)" : "손님이 카톡으로 보낸 메시지를 그대로 붙여 넣으세요(이어지는 대화면 마지막 몇 개)") + '"></textarea>' +
+      '<label for="rnote" style="margin-top:8px">메모(선택) — 답장에 꼭 넣을 내용·방향</label><textarea id="rnote" style="min-height:64px" placeholder="예: 12/20 솔타나 객실 있음 · 호핑은 내일 확인해서 안내"></textarea>' +
+      '<div class="row" style="margin-top:8px;flex-wrap:wrap"><button class="btn gold" id="doReply"' + (R.busy ? " disabled" : "") + ">" + (R.busy ? "만드는 중…" : "답장 초안 만들기") + '</button><button class="btn sm ghost" id="replyClear">비우기</button></div>' +
+      '<p class="note" id="rMsg" style="margin:6px 0 0">' + esc(R.msg || "로그인한 뒤에 쓸 수 있고, 건당 약 0.03~0.08달러의 AI 사용료가 듭니다(10~20초). 금액은 필보드 판매가만 쓰고, 모르는 것은 '확인해서 안내'로 씁니다.") + "</p></div>";
+    if (!r) return h;
+    var checks = (r.checks || []).filter(function (x) { return String(x || "").trim(); });
+    h += '<div class="card" data-key="rres" style="margin-top:12px">' +
+      '<div style="display:flex;flex-wrap:wrap;gap:6px"><span class="badge">단계: ' + esc(r.stage || "-") + '</span><span class="badge">상품: ' + esc(r.product || "-") + '</span><span class="badge">언어: ' + esc(r.lang || "-") + "</span>" + (j.mode === "guest" ? '<span class="badge">솔타나 게스트</span>' : '<span class="badge">카톡 손님</span>') + "</div>" +
+      '<div class="out"><div class="hd"><b>답장 초안' + (r.reply0 != null && r.reply !== r.reply0 ? ' <span class="badge">손으로 고침</span>' : "") + "</b><span>" + (r.reply0 != null && r.reply !== r.reply0 ? '<button class="btn sm ghost" id="replyReset">원래대로</button> ' : "") + '<button class="btn sm gold" id="replyCopy">복사</button></span></div>' +
+      '<textarea id="rout" rows="' + Math.min(22, Math.max(6, String(r.reply || "").split("\n").length + 1)) + '">' + esc(r.reply || "") + "</textarea></div>" +
+      (r.reply_ko && String(r.reply_ko).trim() ? '<details data-key="rko" style="margin-top:8px"><summary class="note"><b>한국어 뜻 보기</b></summary><div class="pre note" style="margin-top:6px">' + esc(r.reply_ko) + "</div></details>" : "") +
+      '<div style="margin-top:10px;padding:10px 12px;border-radius:10px;background:#FFF8E6;border:1.5px solid var(--gold2)"><b style="font-size:14px">보내기 전에 확인할 점</b>' +
+      (checks.length ? '<ul style="margin:6px 0 0;padding-left:20px;font-size:14px">' + checks.map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") + "</ul>" : '<p class="note" style="margin:4px 0 0">따로 짚은 것은 없습니다. 그래도 날짜·금액·이름은 한 번 읽고 보내 주세요.</p>') + "</div>" +
+      (u ? '<p class="note" style="margin:8px 0 0">사용량: 이번 건 ' + Number(u.usd || 0).toFixed(3) + "달러(약 " + num(Math.round((u.usd || 0) * rate)) + "원) · 입력 " + num((u.input || 0) + (u.cache_write || 0) + (u.cache_read || 0)) + " · 출력 " + num(u.output) + " 토큰" + (u.ms ? " · " + (u.ms / 1000).toFixed(1) + "초" : "") +
+        (mo ? " · 이번 달 답장 " + num(mo.n) + "건 합계 " + Number(mo.usd || 0).toFixed(2) + "달러(약 " + num(Math.round((mo.usd || 0) * rate)) + "원)" : "") + (j.kb && j.kb.made ? " · 지식 기준 " + esc(String(j.kb.made).slice(0, 10)) : "") + "</p>" : "") +
+      "</div>";
+    return h;
+  }
+  var VIEWS = { philco: viewPhilco, paste: viewPaste, shop: viewShop, quote: viewQuote, ledger: viewLedger, stay: viewStay, lib: viewLib, home: viewHome, reply: viewReply };
   /* 붙여넣은 손님 글은 화면을 다시 그려도 지워지지 않게 따로 간직한다(이 탭을 닫을 때까지) */
-  var DRAFT_IDS = ["paste", "spaste", "upaste"], DRAFT = {};
+  var DRAFT_IDS = ["paste", "spaste", "upaste", "rmsg", "rnote"], DRAFT = {};
   function draftGet(id) { try { var v = sessionStorage.getItem("pb_draft_" + id); if (v != null) return v; } catch (e) { } return DRAFT[id] || ""; }
   document.addEventListener("input", function (ev) { var id = ev.target && ev.target.id; if (DRAFT_IDS.indexOf(id) < 0) return; DRAFT[id] = ev.target.value; try { sessionStorage.setItem("pb_draft_" + id, ev.target.value); } catch (e) { } });
   /* 화면 다시 그리기 — 통째로 갈아 끼우지 않고 바뀐 부분만 고친다(감사 PB-A-09·B-01·C-05).
@@ -2285,6 +2316,28 @@
       }).catch(function (e) { sam("AI 읽기 실패: " + koErr(e.message || String(e))); });
       return;
     }
+    /* AI 답장 초안 — 손님 종류 탭·만들기·복사·원래대로·비우기 */
+    if (d.rmode) { REPLY.mode = d.rmode === "guest" ? "guest" : "kakao"; store.set("replyMode", REPLY.mode); return render(); }
+    if (t.id === "doReply") {
+      if (REPLY.busy) return;
+      var rtx = $("#rmsg").value, rnt = $("#rnote").value, rmode = REPLY.mode;
+      if (!rtx.trim()) return replyMsg("손님 메시지를 먼저 붙여 넣어 주세요.");
+      if (!sb || !sess) return replyMsg("AI 답장은 로그인한 뒤에 쓸 수 있습니다. [장부] 화면에서 로그인해 주세요.");
+      REPLY.busy = true; REPLY.msg = "AI가 답장을 쓰는 중… (10~30초)"; render();
+      fresh().then(function () { return api("/functions/v1/pb-reply", { method: "POST", auth: true, timeout: 90000, body: { text: rtx, note: rnt, mode: rmode, today: today() } }); }).then(function (j) {
+        if (!j || !j.result || typeof j.result.reply !== "string") throw new Error((j && j.error) || "결과가 비어 있습니다.");
+        j.mode = rmode; j.result.reply0 = j.result.reply; REPLY.res = j; REPLY.busy = false; replyKeep();
+        REPLY.msg = "답장 초안을 만들었습니다. 아래 초안을 읽고 고친 뒤 [복사]해서 보내 주세요."; render(); toast("답장 초안을 만들었습니다");
+        var rc = state.view === "reply" && $('[data-key="rres"]'); if (rc) window.scrollTo(0, rc.getBoundingClientRect().top + window.pageYOffset - 70);
+      }).catch(function (e) { REPLY.busy = false; REPLY.msg = "AI 답장 실패: " + koErr(e.message || String(e)); render(); });
+      return;
+    }
+    if (t.id === "replyCopy") { var rout = $("#rout"); return copy(rout ? rout.value : ""); }
+    if (t.id === "replyReset") { if (REPLY.res && REPLY.res.result && REPLY.res.result.reply0 != null) { REPLY.res.result.reply = REPLY.res.result.reply0; replyKeep(); } return render(); }
+    if (t.id === "replyClear") {
+      if ((($("#rmsg") || {}).value || REPLY.res) && !confirm("붙여 넣은 메시지·메모와 만든 답장 초안을 비울까요?")) return;
+      draftClear(["rmsg", "rnote"]); REPLY.res = null; REPLY.msg = ""; replyKeep(); return render();
+    }
     if (t.id === "doParse") { var n = parsePaste($("#paste").value); refreshQuote(); return toast(n ? n + "개 항목을 읽었습니다" : "읽을 수 있는 항목이 없습니다"); }
     if (t.id === "doAi") {
       var txt = $("#paste").value, am = function (m) { var el = $("#aiMsg"); if (el) el.textContent = m; };
@@ -2377,6 +2430,7 @@
     if (t.id === "q") { state.q = t.value; return rerenderKeep("q"); }
     if (t.id === "libQ") { state.libQ = t.value; return rerenderKeep("libQ"); }
     if (t.id === "ledQ") { state.led.q = t.value; return rerenderKeep("ledQ"); }
+    if (t.id === "rout") { if (REPLY.res && REPLY.res.result) { var hadEd = REPLY.res.result.reply !== REPLY.res.result.reply0; REPLY.res.result.reply = t.value; replyKeep(); if (hadEd !== (t.value !== REPLY.res.result.reply0)) render(); } return; } // 답장 초안을 손으로 고침 — '손으로 고침'·[원래대로] 표시만 바꾼다
     if (d.out) { if (state.editedBase[d.out] == null) state.editedBase[d.out] = LASTGEN[d.out] != null ? LASTGEN[d.out] : ""; state.edited[d.out] = t.value; store.set("edited", state.edited); store.set("editedBase", state.editedBase); return; }
     if (d.c) { state.cust[d.c] = t.value; return refreshQuote(true); }
     if (d.k === "vMap") { var vme = state.cart[+d.e], vmd = vme && villaFind(vme.vName); if (vmd && !vmd.map) villaSaveMap(vmd.name, t.value); } // 풀빌라 구글맵 링크 저장(원장 261130-43)
