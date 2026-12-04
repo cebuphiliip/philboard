@@ -53,6 +53,8 @@
   function dateKoPlain(v) { var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v || ""); return m ? m[1] + "년 " + (+m[2]) + "월 " + (+m[3]) + "일" : v; }
   function dateKo(v) { if (!v) return ""; var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v); if (!m) return v; var d = new Date(+m[1], +m[2] - 1, +m[3]); return m[1] + "년 " + (+m[2]) + "월 " + (+m[3]) + "일(" + "일월화수목금토"[d.getDay()] + ")"; }
   function unitOf(it) { return it.unit || "명"; }
+  /* 픽업 없음: 원래 픽업 없는 업체(위오션) 또는 픽업 확인 업체(워프라운지)에서 '불포함'을 고른 경우 — 원장 261204-39 */
+  function noPick(shop, e) { return !!(shop.noPickup || (shop.pickupCheck && e && e.pickInc === "불포함")); }
   /* 조사: 받침 있으면 '을', 없으면 '를'(괄호로 끝나는 이름은 괄호 앞 글자 기준) — 손님 글의 '한바다 호핑을(를)' 꼬리 없애기(감사 PB-A-23) */
   function eul(w) { var t = String(w || "").replace(/\([^)]*\)\s*$/, "").trim(), c = t.charCodeAt(t.length - 1); return w + (c >= 0xAC00 && c <= 0xD7A3 ? ((c - 0xAC00) % 28 ? "을" : "를") : "을(를)"); }
   /* 요금 한 칸을 원화로 어림(참고 공식 요금이 스페셜보다 쌀 때 '참고' 줄을 빼려고 — 감사 PB-B-18) */
@@ -270,6 +272,8 @@
       if (!di.weekend && we.length) { W(mdKo(e.date) + "은 주중(평일)입니다 — 주말 상품을 주중 상품으로 바꿔 주세요.", true); r.weekFix = "wd"; }
       if (di.unknownHol && r.lines.length) W(mdKo(e.date) + "이 필리핀 공휴일인지 확인해 주세요(" + (S.holidaysUntil || "") + " 이후 공휴일 목록은 아직 안 넣었습니다). 공휴일이면 주말 요금입니다.", false);
     }
+    /* 최소 인원(워프라운지 바나나보트 4인부터, 4인 미만도 4인 요금 — 원장 261204-39) */
+    r.lines.forEach(function (l) { if (l.it.minN && l.n > 0 && l.n < l.it.minN) W("'" + l.it.label + "'은(는) " + l.it.minN + "인부터입니다 — " + l.n + "명이어도 " + l.it.minN + "인 요금이니 인원을 " + l.it.minN + "으로 고쳐 주세요.", true); });
     /* 상품별 인원 범위(골프 2~3인·4~7인) */
     if (!rdm) r.lines.forEach(function (l) { if (l.it.pax && (l.n < l.it.pax[0] || l.n > l.it.pax[1])) W("'" + l.it.label + "'은(는) " + l.it.pax[0] + "~" + l.it.pax[1] + "명 요금입니다(지금 " + l.n + "명) — 인원에 맞는 상품인지 확인해 주세요.", false); });
     /* 시간: 할인 시간대(씨엘로), 고른 시간과 상품 칸(블루웨이브), 조인/단독(로컬페이지), 예약일 기준 이벤트(위오션) */
@@ -292,6 +296,12 @@
     }
     if (shop.zones) shop.zones.forEach(function (z) { if (legs.some(function (lg) { return reHit(z[0], lg[1]); })) N(z[1]); });
     if (shop.meet) N(shop.meet);
+    /* 픽업 포함/불포함 확인(워프라운지 — 한국분 시간이 될 때만 픽드랍, 원장 261204-39) */
+    if (shop.pickupCheck) {
+      if (!e.pickInc) W("픽업·드랍 포함/불포함을 골라 주세요 — " + shop.name + "은(는) 한국분 시간이 될 때만 픽드랍이 됩니다. 업체에 먼저 확인하세요.", true);
+      else if (e.pickInc === "불포함") N("이번 예약은 픽업·드랍이 포함되지 않아, 이용 당일 마리바고 항구 쪽 " + shop.name + "로 직접 와 주셔야 합니다.");
+      else W("픽업·드랍 포함: 막탄 안은 무료, 막탄 외곽·세부시티는 추가 요금이 있습니다 — 금액은 업체에 확인하세요.", false);
+    }
     /* 픽드랍 요금 안내(감사 PB-C-21): 에이스크랩은 한 번만 무료, 비원은 라움과 함께면 무료·4인 이상 1회 무료 */
     if (shop.legNote && legs.length) N(shop.legNote);
     if (shop.legRule && legs.length) { var lr = shop.legRule; N(state.cart.some(function (x) { return x.shopId === lr.freeWith; }) ? lr.freeWithMsg : r.pax >= lr.groupMin ? lr.groupMsg : lr.smallMsg); }
@@ -774,7 +784,7 @@
         if (shop.paxText) A(shop.paxText, e.paxText);
         if (!shop.noAges) A("아동 만 나이", e.ages);
       }
-      if (!shop.noPickup) { A("픽업 장소", e.pickup); if (pt) A("픽업 희망 시간", e.time); A("드랍 장소", e.drop); }
+      if (!noPick(shop, e)) { A("픽업 장소", e.pickup); if (pt) A("픽업 희망 시간", e.time); A("드랍 장소", e.drop); }
       A("요청 사항", e.note);
       if (shop.form === "clubcebu" || shop.form === "lokal") A("예약자 전원 영문 이름·생년월일" + (shop.form === "clubcebu" ? "·성별" : ""), e.roster);
       if (shop.askNote) A(null, "", "\n" + shop.askNote, "", "ask");
@@ -829,7 +839,7 @@
       if (shop.afterText) return shop.afterText;
       if (shop.after === "customer_channel") return "★ " + shop.name + " 예약이 완료되었습니다.\n아래 " + (shop.channelName || shop.name) + " 카카오톡 채널로 연락하셔서 \"" + B + "를 통해 " + eul(shop.name) + " 예약한 " + who + "\"이라고 말씀해 주세요. " + (shop.noPickup ? "이용 시간과 준비물" : "픽업 시간과 준비물") + " 등 상세 내용을 업체에서 바로 안내해 드립니다.\n" + (shop.channel || "(업체 채널 주소 확인 필요)") + (shop.meet ? "\n" + shop.meet : "");
       if (shop.after === "vendor_contacts") return "★ " + shop.name + " 예약이 완료되었습니다.\n알려 주신 카카오톡 ID(연락처)로 " + shop.name + "에서 직접 연락드려 " + (shop.vendorPays ? "일정·결제와 " : "") + "픽업 시간과 상세 내용을 안내해 드립니다. 카카오톡 ID 검색 허용과 친구 추가 차단 해제를 꼭 확인해 주세요." + (shop.payback ? "\n" + shop.payback : "");
-      if (shop.after === "owner_relays") return "★ " + shop.name + " 예약이 완료되었습니다.\n이용 하루 전에 업체의 상세 안내(" + (shop.relayWhat || "픽업 시간·준비물") + ")를 이 대화창으로 전달해 드리겠습니다.";
+      if (shop.after === "owner_relays") return "★ " + shop.name + " 예약이 완료되었습니다.\n이용 하루 전에 업체의 상세 안내(" + (shop.relayWhat || (noPick(shop, e) ? "이용 시간·준비물" : "픽업 시간·준비물")) + ")를 이 대화창으로 전달해 드리겠습니다.";
       return "★ " + shop.name + " 예약이 완료되었습니다.\n이용 하루 전 또는 당일 오전까지 픽업 차량 정보를 이 대화창으로 보내 드리겠습니다.";
     },
     done: function () {
@@ -870,6 +880,7 @@
         case "time": return e.time;
         case "time-": return (e.time || "").replace(/\s*\(.*\)\s*$/, ""); // 괄호 속 출발 시각 빼고 코스만(블루웨이브, 원장 261130-55)
         case "luggage": return e.luggage;
+        case "pickInc": return e.pickInc || "(포함/불포함 확인 필요)"; // 워프라운지 픽업 포함 여부(원장 261204-39)
         case "option": return e.option || (shop.form === "weocean" ? "현장에서 선택" : "");
         case "roster": return e.roster;
         case "ages": return e.ages ? "만 " + e.ages : ""; // 아동 나이(헬멧·파라세일링·빅보스 주니어·마사지 아동 코스 — 감사 PB-A-12·B-20)
@@ -890,7 +901,7 @@
       if (shopById(e.shopId).villa) return Villa.vendor(e); // 풀빌라: 입금 확인·완료와 같은 내용 + 사장님이 업체에 입금하는 금액만(원장 261130-40)
       var shop = shopById(e.shopId), f = D.forms[shop.form], r = Calc.entry(e);
       var sc = showContact(shop);
-      return f.title.replace("{shop}", shop.name) + "\n" + f.lines.filter(function (l) { return (sc || (l[1] !== "contact" && l[1] !== "phone")) && !(shop.noPickup && /^(pickup|drop)/.test(l[1])) && !((l[1] === "ages" || l[1] === "flight" || l[1] === "paxText") && !Text.vendorValue(l[1], e, r)) && !(l[1] === "luggage" && shop.noPickup && !e.luggage); }).map(function (l) { return l[0].replace(sc ? "" : " & 연락처", "") + ": " + Text.vendorValue(l[1], e, r); }).join("\n");
+      return f.title.replace("{shop}", shop.name) + "\n" + f.lines.filter(function (l) { return (sc || (l[1] !== "contact" && l[1] !== "phone")) && !(noPick(shop, e) && /^(pickup|drop)/.test(l[1])) && !(l[1] === "pickInc" && !shop.pickupCheck) && !((l[1] === "ages" || l[1] === "flight" || l[1] === "paxText") && !Text.vendorValue(l[1], e, r)) && !(l[1] === "luggage" && shop.noPickup && !e.luggage); }).map(function (l) { return l[0].replace(sc ? "" : " & 연락처", "") + ": " + Text.vendorValue(l[1], e, r); }).join("\n");
     }
   };
 
@@ -1707,7 +1718,7 @@
           return '<div class="qty" data-key="q_' + s.id + "_" + it.key + '"><span>' + esc(lab(it, e)) + "<small>" + priceStr(it.sp) + '</small></span><select data-e="' + i + '" data-q="' + it.key + '">' + nums.map(function (x) { return "<option" + (x === Number(e.q[it.key] || 0) ? " selected" : "") + ">" + x + "</option>"; }).join("") + "</select></div>";
         }).join("") + "</div>") +
         (s.sitter ? '<div class="grid2" style="margin-bottom:10px">' + field(e, i, "sitter", "보모 추가(아이 돌봄, 현장결제)", "", sitterOpts(s)) + field(e, i, "sitterN", "보모 인원", "", ["1명", "2명", "3명"]) + "</div>" : "") +
-        '<div class="grid2">' + (noAge ? "" : field(e, i, "ages", "아동 만 나이")) + (s.noPickup ? "" : field(e, i, "pickup", "픽업 장소") + (pt ? field(e, i, "time", "픽업 시간") : "") + field(e, i, "drop", "드랍 장소") + field(e, i, "luggage", "짐 보관", "", ["유", "무"])) + (s.optionLabel ? field(e, i, "option", s.optionLabel) : "") + (s.paxText ? field(e, i, "paxText", s.paxText) : "") + "</div>" +
+        '<div class="grid2">' + (noAge ? "" : field(e, i, "ages", "아동 만 나이")) + (s.pickupCheck ? field(e, i, "pickInc", "픽업·드랍(한국분 가능할 때만)", "", ["포함", "불포함"]) : "") + (noPick(s, e) ? "" : field(e, i, "pickup", "픽업 장소") + (pt ? field(e, i, "time", "픽업 시간") : "") + field(e, i, "drop", "드랍 장소") + field(e, i, "luggage", "짐 보관", "", ["유", "무"])) + (s.optionLabel ? field(e, i, "option", s.optionLabel) : "") + (s.paxText ? field(e, i, "paxText", s.paxText) : "") + "</div>" +
         (s.form === "clubcebu" || s.form === "lokal" ? '<div style="margin-top:10px"><label>예약자 전원 영문이름·생년월일' + (s.form === "clubcebu" ? "·성별" : "") + '</label><textarea data-e="' + i + '" data-k="roster" style="min-height:70px">' + esc(e.roster) + "</textarea></div>" : "") +
         '<div style="margin-top:10px"><label>특이사항(직접 입력)</label><textarea data-e="' + i + '" data-k="note" style="min-height:60px">' + esc(e.note) + "</textarea></div>" +
         (needsContact(s) && !state.cust.contact ? '<p class="warn">이 업체는 손님 카카오톡 ID 또는 한국 연락처가 꼭 필요합니다.</p>' : "") +
