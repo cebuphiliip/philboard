@@ -1466,16 +1466,27 @@
   function paxFrom(t) { return (String(t || "").match(/(성인|어른|대인|아동|아이|소아|유아)\s*\d+\s*명?/g) || []).map(function (s) { return /명$/.test(s) ? s : s + "명"; }).join(" "); }
   /* AI(pb-parse)에 보낼 업체 목록 — 견적 화면 [AI로 읽기]·통합 [AI로 읽기]·답장 [견적 담기]가 같이 쓴다.
      렌트카(원장 261128-42 아이디어 → 261205-136): 서버 함수는 그대로 두고, 렌트카 칸 이름을 기존 칸(option·paxText)에 실어 보낸다.
-       option  = '들를 곳(순서대로 쉼표) | 도착 예정 시각 HH:MM' → rcStops·rcArrive,  paxText = '성인 N명 아동 N명' → rcAdults·rcKids
+       option  = '들를 곳(순서대로 쉼표) | 도착 예정 시각 HH:MM [| 차종 | 대수]' → rcStops·rcArrive·rcCar·rcCars(차는 손님이 말했을 때만, 원장 261205-190),  paxText = '성인 N명 아동 N명' → rcAdults·rcKids
        time = 출발 시각, pickup = 출발 장소, drop = 도착 장소, luggage = 짐. 요금 계산은 기존 렌트카 로직 그대로(읽기는 칸 채우기만) */
-  var RC_AI_OPT = "들를 곳과 도착 시각: '들를 곳1, 들를 곳2, … | 도착 예정 시각 HH:MM(24시간)' 한 줄. 들를 곳은 출발·도착 장소를 빼고 순서대로 쉼표로. 도착 시각은 출발 뒤 시각으로(낮 12시 출발에 '9시쯤'이면 21:00). 모르는 쪽은 비워 둔다(예: '시라오가든, 아얄라몰 | ')";
+  var RC_AI_OPT = "들를 곳과 도착 시각: '들를 곳1, 들를 곳2, … | 도착 예정 시각 HH:MM(24시간)' 한 줄. 들를 곳은 출발·도착 장소를 빼고 순서대로 쉼표로. 도착 시각은 출발 뒤 시각으로(낮 12시 출발에 '9시쯤'이면 21:00). 모르는 쪽은 비워 둔다(예: '시라오가든, 아얄라몰 | '). 손님이 차를 직접 말했을 때만 뒤에 ' | 차종 | 대수'를 붙인다 — 차종은 hint 의 차종 목록 이름 그대로, 대수는 'N대'(예: '시라오가든 | 21:00 | 밴(11인승) | 2대'). 차 말이 없으면 붙이지 않는다";
   var RC_AI_HINT = "렌트카(차량+기사) 하루 일정이다. time = 출발 시각 HH:MM(24시간, '12시'면 12:00), pickup = 출발 장소, drop = 마지막 도착 장소, luggage = 캐리어(짐) 있으면 유·없으면 무·말이 없으면 빈 값. 장소 이름은 오타·줄임말이 분명할 때만 세부의 실제 이름으로 고친다(예: 아알라몰→아얄라몰, 파크물→파크몰, 시라오→시라오가든). places 목록에 같은 곳이 있으면 그 이름으로 적고(예: 솔타나→솔타나콘도텔), 글자가 비슷한 다른 곳으로 바꾸지 않는다(솔타나≠솔레아). 확실하지 않으면 글에 적힌 그대로 둔다. 인원은 paxText 에 '성인 N명 아동 N명'으로(아동 없으면 '성인 N명'), 글에 인원이 없으면 빈 값. items 는 빈 배열.";
+  /* 차종·대수(원장 261205-190 "차종도 자동으로 채우게 해줘") — 차종 목록을 hint 에 붙여 보낸다. 인원만 보고 차를 고르지 않는다 */
+  function rcAiHint(s) {
+    return RC_AI_HINT + " 차종 목록: " + (s.cars || []).map(function (c) { return c[1]; }).join(" / ") + ". 손님이 차를 직접 말했을 때만 option 셋째 칸에 이 목록 이름 그대로 적는다(밴·승합차·스타렉스·11인승 → 밴(11인승) / 프리미엄밴·14인승·큰 밴 → 프리미엄밴(14인승) / 이노바·SUV·7인승 → 이노바 SUV(7인승)). 넷째 칸 대수는 손님이 '2대'처럼 말했을 때만 'N대'. 인원만 보고 차종·대수를 고르지 않는다. 어느 차인지 확실하지 않으면 비운다.";
+  }
   function aiShopsIn() {
     return state.cart.map(function (e) { var s = shopById(e.shopId);
-      if (s.rent) return { id: s.id, name: s.name, cat: s.cat, needStart: false, timeOptions: [], optionLabel: RC_AI_OPT, paxText: "인원(성인·아동)", hint: RC_AI_HINT, places: S.places || [], items: [] };
+      if (s.rent) return { id: s.id, name: s.name, cat: s.cat, needStart: false, timeOptions: [], optionLabel: RC_AI_OPT, paxText: "인원(성인·아동)", hint: rcAiHint(s), places: S.places || [], items: [] };
       return { id: s.id, name: s.name, cat: s.cat, needStart: !!s.needStart, timeOptions: s.timeOptions || [], optionLabel: s.optionLabel || "", rounds: s.rounds ? s.rounds.map(function (g) { return { key: g[0], name: g[1] }; }) : undefined, paxText: s.paxText || "", items: s.items.map(function (it) { return { key: it.key, label: it.label }; }) }; });
   }
   function hhmm(m) { return m == null ? "" : ("0" + Math.floor(m / 60) % 24).slice(-2) + ":" + ("0" + m % 60).slice(-2); }
+  /* AI 가 option 셋째 칸에 적은 차 → shop.cars 한 줄(목록 이름 그대로면 그것, 아니면 낱말로 하나만 맞을 때). 둘 이상·없음이면 null — 비워 둔다 */
+  function rcAiCar(shop, t) {
+    t = String(t || "").trim(); if (!t) return null;
+    var cs = shop.cars || [], ex = cs.filter(function (c) { return c[1] === t || c[0] === t; })[0]; if (ex) return ex;
+    var pm = /프리미엄|14\s*인승|premium/i.test(t), hit = cs.filter(function (c) { return c[0] === "premium" ? pm : c[0] === "innova" ? /이노바|innova|suv|7\s*인승/i.test(t) : c[0] === "van" ? !pm && /밴|승합|스타렉스|11\s*인승|van/i.test(t) : false; });
+    return hit.length === 1 ? hit[0] : null;
+  }
   /* 렌트카 AI 결과 → 렌트카 칸. 돌려줌: 채운 칸 수 */
   function applyRentParsed(e, x) {
     var n = 0, set = function (k, v) { if (v) { e[k] = v; n++; } };
@@ -1483,7 +1494,9 @@
     var dep = hm(x.time); set("time", hhmm(dep) || "");
     set("pickup", String(x.pickup || "").trim()); set("drop", String(x.drop || "").trim());
     if (x.luggage === "유") set("luggage", "있음"); else if (x.luggage === "무") set("luggage", "없음");
-    var op = String(x.option || ""), bar = op.indexOf("|"), stops = (bar < 0 ? op : op.slice(0, bar)).trim(), at = bar < 0 ? "" : op.slice(bar + 1).trim();
+    var op = String(x.option || "").split("|"), stops = (op[0] || "").trim(), at = (op[1] || "").trim();
+    var car = rcAiCar(shopById(e.shopId), op[2]); if (car) set("rcCar", car[1]); // 차 말이 없으면 사장님이 고른 차종 그대로(원장 261205-190)
+    var nc = /^\s*(\d+)\s*대?\s*$/.exec(op[3] || ""); if (nc && +nc[1] >= 1 && +nc[1] <= 4) set("rcCars", +nc[1] + "대");
     set("rcStops", stops.replace(/\s*[,，、]\s*/g, ", ").replace(/,\s*$/, ""));
     var arr = hm(at); if (arr != null && dep != null && arr <= dep && arr < 720 && !/오전|새벽|am/i.test(at)) arr += 720; // '9시쯤'이 출발(12시)보다 이르면 저녁 9시
     set("rcArrive", hhmm(arr));
@@ -1705,7 +1718,7 @@
     if (e.rcTrip && tops.indexOf(e.rcTrip) < 0) tops.push(e.rcTrip); // 업체를 바꿔 그 업체에 없는 코스·편도가 남았으면 보이게 두고 빨간 경고로 알린다
     var cmp = rcCompareText(rcCompare(s, e), e); // 업체별 넷가 비교(원장 261129-59) — 넷가가 열렸고 업체가 둘 이상일 때만, 이 카드(사장님 화면)에만
     return '<div class="card" data-key="cart_' + s.id + '" style="margin-top:10px"><div class="row"><div class="grow"><div class="cat">' + s.cat + "</div><h2>" + esc(s.name) + '</h2></div><button class="btn sm danger" data-cart="' + s.id + '">빼기</button></div>' +
-      '<p class="note">★ 견적 필수: 날짜·차종·인원·출발 시각 + 도착 예정 시각(또는 이용 시간). 정해진 일정을 넣으면 ①~④ 글이 만들어집니다. 손님 카톡은 아래 [손님이 채워 보낸 내용 붙여넣기]에 넣고 <b>[AI로 읽기]</b>를 누르면 날짜·출발 시각·장소·들를 곳·도착 시각·인원·짐이 채워집니다(차종은 직접 고르세요).</p>' +
+      '<p class="note">★ 견적 필수: 날짜·차종·인원·출발 시각 + 도착 예정 시각(또는 이용 시간). 정해진 일정을 넣으면 ①~④ 글이 만들어집니다. 손님 카톡은 아래 [손님이 채워 보낸 내용 붙여넣기]에 넣고 <b>[AI로 읽기]</b>를 누르면 날짜·출발 시각·장소·들를 곳·도착 시각·인원·짐이 채워집니다(손님이 차를 말하면 차종·대수도 채워집니다).</p>' +
       '<div class="grid2">' + field(e, i, "rcPay", "업체 결제 방식 ★", "", RC_PAY) + field(e, i, "date", "이용 날짜 ★", "date") +
       (vs.length > 1 ? field(e, i, "rcVendor", "렌트카 업체(넷가 기준 — 안 고르면 " + ((vs.filter(function (v) { return v.id === (s.rentNet || {}).use; })[0] || vs[0]).name) + ")", "", vs.map(function (v) { return v.name; })) : "<div></div>") + // 업체가 둘 이상일 때만 — 업체를 먼저 고르면 요금 종류에 그 업체 왕복 코스만 나온다(원장 261129-45·50)
       field(e, i, "rcTrip", "요금 종류 (시내 시간제 / 시외 왕복 / 편도)", "", tops) +
@@ -2376,8 +2389,9 @@
   function attKind(f) { var n = String(f.name || "").toLowerCase(), t = String(f.type || ""); return /\.(txt|csv)$/.test(n) || t === "text/plain" || t === "text/csv" ? "chat" : /\.pdf$/.test(n) || t === "application/pdf" ? "pdf" : /^image\//.test(t) || /\.(jpe?g|png|gif|webp|heic|heif|bmp)$/.test(n) ? "image" : ""; }
   function attMsg(m) { var el = $("#rattMsg"); if (el) el.textContent = m; }
   /* 고른 파일을 차례로 읽어 REPLY.att 에 더한다 — 장 수·쪽 수·합계 8MB 를 넘는 것은 빼고 까닭을 알린다 */
-  function addAttach(files) {
+  function addAttach(files, fromShare) {
     files = Array.prototype.slice.call(files || []); if (!files.length) return;
+    if (!fromShare) REPLY.share = "";
     ATT.busy = true; ATT.skip = []; render(); attMsg("첨부 읽는 중… (" + files.length + "개)");
     var skip = [], cut = 0, seq = Promise.resolve();
     files.forEach(function (f) {
@@ -2402,6 +2416,39 @@
     var pdfs = REPLY.att.filter(function (x) { return x.kind === "pdf"; }).map(function (x) { return { data: x.data }; });
     return { chat: chat, images: images, pdfs: pdfs, shots: REPLY.att.filter(function (x) { return x.kind === "image"; }).length };
   }
+  /* ── 안드로이드 '공유하기' → 필보드(Web Share Target, 12-05 원장 261205-184) ──
+     폰 공유 메뉴에서 카톡 대화 TXT·캡처·PDF 를 '필보드'로 보내면 sw.js 가 잠깐 보관함(philboard-share)에 두고 ./?share=1 로 연다.
+     여기서 ① 로그인(sb && sess)을 확인하고 ② 위의 addAttach(📎 첨부와 같은 길 — 가리기 maskPII·장 수·8MB 상한 그대로)로 넣은 뒤 ③ 보관함을 바로 지운다.
+     로그인 전이면 파일을 읽지 않고 바로 지우고 안내만 한다. 10분 넘은 보관본·주소에 share=1 없이 남은 보관본도 쓰지 않고 지운다.
+     글만 공유하면(파일 없이) 그 글을 대화 TXT 처럼 넣는다(같은 가리기). 어디에도 저장하지 않는다(첨부는 이 화면 메모리에만). */
+  var SHARE_C = "philboard-share";
+  function shareNote(m) { REPLY.share = m; }
+  function takeShare() {
+    var q = /[?&]share=(1|fail)/.exec(location.search), drop = function () { return window.caches ? caches.delete(SHARE_C).catch(function () { }) : Promise.resolve(); };
+    if (q) try { history.replaceState(null, "", location.pathname + location.hash); } catch (e) { } // 새로고침해도 다시 받지 않게 주소에서 share 를 뺀다
+    if (!window.caches) { if (q) { shareNote("공유한 파일을 받지 못했습니다 — 이 브라우저는 공유 받기를 지원하지 않습니다. [📎 첨부]로 넣어 주세요."); go("reply"); } return Promise.resolve(); }
+    return caches.has(SHARE_C).then(function (has) {
+      if (!q) return has ? drop() : null; // 공유로 연 게 아닌데 남은 보관본 — 쓰지 않고 지움
+      if (q[1] === "fail" || !has) { shareNote("공유한 파일을 받지 못했습니다. 다시 공유하거나 [📎 첨부]로 넣어 주세요."); go("reply"); return drop(); }
+      return caches.open(SHARE_C).then(function (c) {
+        return c.keys().then(function (ks) {
+          var key = function (nm) { return ks.filter(function (k) { return new URL(k.url).pathname.slice(-("/__share__/" + nm).length) === "/__share__/" + nm; })[0]; }, mk = key("meta");
+          return (mk ? c.match(mk).then(function (r) { return r.json(); }) : Promise.resolve(null)).then(function (meta) {
+            var n = meta ? meta.files.length + (meta.text ? 1 : 0) : 0, over = meta && meta.over && meta.over.length ? " (너무 커서 못 받은 것: " + meta.over.join(", ") + ")" : "";
+            if (!meta || Date.now() - (+meta.t || 0) > 10 * 60 * 1000 || !n) { shareNote("공유한 파일을 받지 못했습니다" + over + ". 다시 공유하거나 [📎 첨부]로 넣어 주세요."); go("reply"); return drop(); }
+            if (!sb || !sess) { shareNote("공유한 파일 " + n + "개는 로그인한 뒤에만 넣을 수 있어 넣지 않고 지웠습니다. [장부] 화면에서 로그인한 뒤 다시 공유해 주세요."); go("reply"); toast("로그인한 뒤에 공유해 주세요"); return drop(); }
+            return Promise.all(meta.files.map(function (f) { var k = key("f" + f.i); return k ? c.match(k).then(function (r) { return r.blob(); }).then(function (b) { return new File([b], f.name, { type: f.type || b.type || "" }); }) : null; })).then(function (fs) {
+              fs = fs.filter(Boolean);
+              if (meta.text) fs.push(new File([meta.text], "공유한 글.txt", { type: "text/plain" }));
+              shareNote("공유로 받은 " + fs.length + "개를 첨부에 넣었습니다" + over + ". 질문 칸을 비우면 대화의 마지막 손님 말에 답합니다.");
+              go("reply");
+              return Promise.resolve(addAttach(fs, true)).then(drop, drop);
+            });
+          });
+        });
+      });
+    }).catch(function (e) { shareNote("공유한 파일을 넣지 못했습니다(" + (e && e.message || e) + "). [📎 첨부]로 넣어 주세요."); go("reply"); return drop(); });
+  }
   function attList() {
     var A = REPLY.att, h = '<div data-key="ratt" style="margin-top:8px;padding:8px 10px;border-radius:10px;background:#F6F7F9">' +
       '<div class="row" style="flex-wrap:wrap;gap:6px;align-items:center"><button class="btn sm" id="rattAdd"' + (ATT.busy ? " disabled" : "") + '>📎 첨부</button><span class="note">카톡 대화 TXT·CSV · 캡처(' + ATT.img + '장까지) · PDF(' + ATT.pdfPages + '쪽까지)</span></div>' +
@@ -2413,6 +2460,7 @@
       return '<li style="display:flex;gap:6px;align-items:flex-start;padding:4px 0;border-top:1px solid #E6E8EC"><span style="flex:1;min-width:0;word-break:break-all">' + d + '</span><button class="btn sm ghost" data-rattdel="' + i + '" aria-label="첨부 빼기">✕</button></li>';
     }).join("") + "</ul>";
     var sk = ATT.skip || [];
+    if (REPLY.share) h += '<p class="note" id="rshare" style="margin:6px 0 0;padding:6px 8px;border-radius:8px;background:#EAF2FF;color:#1F3A5F">📲 ' + esc(REPLY.share) + "</p>";
     h += '<p class="note" id="rattMsg" style="margin:6px 0 0">' + (ATT.busy ? "첨부 읽는 중… " : "") + (A.length ? "합계 " + mb(attBytes()) + " / 8MB · " : "") +
       (A.length ? "첨부는 이 화면에만 두고 저장하지 않습니다. 긴 대화는 건당 AI 사용료가 0.1~0.3달러쯤 듭니다. 대화 속 전화·이메일·여권번호는 가려서 보냅니다. 캡처·PDF 속 글자는 가리지 못해, AI가 답장에 다시 쓰지 않게 했습니다." : "질문이 길거나 대화가 이어지면 카톡 대화 내보내기(TXT·CSV)·캡처를 넣으세요. 대화는 전체를 보내니 형식은 맞추지 않아도 됩니다. 질문 칸을 비우면 대화의 마지막 손님 말에 답합니다.") + "</p>" +
       (sk.length ? '<p class="note" style="margin:4px 0 0;color:#B42318">넣지 못한 것: ' + sk.map(esc).join(" / ") + "</p>" : "") + "</div>";
@@ -2642,7 +2690,7 @@
     if (t.id === "replyReset") { if (REPLY.res && REPLY.res.result && REPLY.res.result.reply0 != null) { REPLY.res.result.reply = REPLY.res.result.reply0; replyKeep(); } return render(); }
     if (t.id === "replyClear") {
       if ((($("#rmsg") || {}).value || REPLY.res || REPLY.att.length) && !confirm("붙여 넣은 메시지·메모·첨부와 만든 답장 초안을 비울까요?")) return;
-      draftClear(["rmsg", "rnote"]); REPLY.att = []; ATT.skip = []; REPLY.res = null; REPLY.msg = ""; REPLY.dest = null; try { sessionStorage.removeItem("pb_reply_dest"); } catch (e) { } replyKeep(); return render();
+      draftClear(["rmsg", "rnote"]); REPLY.att = []; ATT.skip = []; REPLY.share = ""; REPLY.res = null; REPLY.msg = ""; REPLY.dest = null; try { sessionStorage.removeItem("pb_reply_dest"); } catch (e) { } replyKeep(); return render();
     }
     if (t.id === "doParse") { var n = parsePaste($("#paste").value); refreshQuote(); return toast(n ? n + "개 항목을 읽었습니다" : "읽을 수 있는 항목이 없습니다"); }
     if (t.id === "doAi") {
@@ -2773,4 +2821,5 @@
   fxFetch();
   window.PB = { Calc: Calc, Text: Text, Stay: Stay, state: state, rcCompare: rcCompare, parsePaste: parsePaste, parseStayPaste: parseStayPaste, PRIV: PRIV, loadPrivate: loadPrivate, sync: sync, doSync: doSync, mergeRec: mergeRec, guessDest: guessDest, ledgerCands: ledgerCands, ensureInCart: ensureInCart, maskPII: maskPII, chatInfo: chatInfo, chatTail: chatTail, REPLY: REPLY };
   if (!PRIV.ok && (store.get("pkey", null) || (sb && sess))) { PRIV.loading = true; render(); loadPrivate(); } else render();
+  PB.shareDone = takeShare(); // 안드로이드 '공유하기'로 열렸으면 [답장] 첨부에 넣는다(로그인 확인 후)
 })();
