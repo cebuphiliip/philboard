@@ -41,6 +41,7 @@
   /* 요금 한 칸을 글로: 예약금 10,000원 + 현장결제 2,700페소 */
   function priceStr(p) {
     if (!p) return "상담 시 안내";
+    if (p.txt) return p.txt; // 금액 없는 칸(비원 현장주문 등, 12-05)
     var a = [], onsite = p.on || p.usd;
     if (p.pre) a.push("예약 시 " + usd(p.pre));
     if (p.dep) a.push((onsite ? "예약금 " : "") + won(p.dep));
@@ -177,7 +178,7 @@
   function sitterStr(st) { return st ? "보모 " + st.min + "분 " + st.n + "명" : ""; }
   function pickupTimeShop(shop) { return shop.cat === "마사지" || !!shop.pickupTime; } // 시간 칸 = 픽업 시간인 업체(마사지·에이스크랩)
   /* 업체 전달폼 인원 줄 — 사람 구분(성인·아동 등)만, 코스·상품 이름은 빼고(원장 261130-55·58). 상품 칸이 사람 구분이 아니면(위오션 입장권·로컬페이지 투어) 총 인원만 */
-  var PAX_WHO = /^(성인|어른|대인|아동|아이|소아|어린이|유아|영아|청소년|중고생|학생|초등)/;
+  var PAX_WHO = /^(성인|어른|대인|아동|아이|소아|어린이|유아|영아|청소년|중고생|학생|초등|현장주문)/;
   function paxWho(e, r) {
     var tn = (r.shop.timeItems || []).map(function (t) { return t[0] + " "; });
     var parts = r.lines.map(function (l) { var x = lab(l.it, e).replace(/\(.*\)/, "").trim(); tn.forEach(function (t) { if (x.indexOf(t) === 0) x = x.slice(t.length); }); x = x.replace(/권$/, ""); return { x: x, n: l.n, u: unitOf(l.it) }; });
@@ -807,14 +808,15 @@
         if (r.villa) { t += r.villa.c ? Villa.price(r.villa.c) : "→ 풀빌라를 고르면 요금이 나옵니다.\n"; return; } // 풀빌라 요금·예약금·잔금(원장 261130-40)
         r.lines.forEach(function (l) { // 골프 라운드는 줄 앞에 'N라운드 날짜', 뒤에 희망 티업(원장 261125-70). 같은 안내(카트·캐디피 불포함)는 한 번만
           var nt1 = l.it.note && (!rdq || !shownNote[l.it.note]) ? (shownNote[l.it.note] = 1, "  └ " + l.it.note + "\n") : "";
-          t += "· " + (l.rd != null ? roundHead(l) + " " : "") + lab(l.it, e) + " " + l.n + unitOf(l.it) + (l.it.sp ? " × (" + priceStr(l.it.sp) + ")" : "") + (l.time ? " · 희망 티업 " + l.time : "") + "\n" + nt1;
+          t += "· " + (l.rd != null ? roundHead(l) + " " : "") + lab(l.it, e) + " " + l.n + unitOf(l.it) + (l.it.sp ? (l.it.sp.txt ? " — " + l.it.sp.txt : " × (" + priceStr(l.it.sp) + ")") : "") + (l.time ? " · 희망 티업 " + l.time : "") + "\n" + nt1;
         });
         if (r.sitter) t += "· " + sitterStr(r.sitter) + " × (" + priceStr({ on: r.sitter.amt }) + ")\n";
         (r.extra || []).forEach(function (x) { t += "· " + x.label + (x.unit === "팀" ? ": " + priceStr(x.p) : " " + x.n + x.unit + " × (" + priceStr(x.p) + ")") + "\n"; });
         var nt = (r.notes || []).map(function (x) { return "  ※ " + x + "\n"; }).join("");
         if (r.shop.payback) nt += "  ※ " + r.shop.payback + "\n"; // 세친구 페이백(원장 261116-59, 감사 PB-C-12)
         if (r.noPrice) { t += "→ " + (r.shop.quoteNote || "요금은 업체에서 상품·인원에 맞춰 직접 안내해 드립니다.") + "\n" + nt; return; }
-        if (r.shop.allPrepay || r.allPrepay) t += "→ 예약 시 전액 결제: " + won(r.payNow) + " (" + peso(r.sp.on) + " 원화 환산, 1페소 = " + state.rate + "원 기준)\n  ※ 환율에 따라 달라질 수 있어, 입금하실 때 정확한 금액을 다시 확인해 드립니다.\n";
+        if ((r.shop.allPrepay || r.allPrepay) && !r.sp.on && !r.sp.dep && !r.sp.pre && !r.sp.usd) t += "→ 사전결제 없음 — 이용 당일 식당에서 메뉴 보고 주문하시고 직접 결제해 주세요.\n"; // 비원 현장주문만(12-05)
+        else if (r.shop.allPrepay || r.allPrepay) t += "→ 예약 시 전액 결제: " + won(r.payNow) + " (" + peso(r.sp.on) + " 원화 환산, 1페소 = " + state.rate + "원 기준)\n  ※ 환율에 따라 달라질 수 있어, 입금하실 때 정확한 금액을 다시 확인해 드립니다.\n";
         else if (r.shop.prepayOnsite) t += "→ 예약 시 결제: " + won(r.payNow) + " (예약금 " + won(r.sp.dep) + (r.member ? " − 카페 회원 할인 " + won(r.member) : "") + " + 현장결제분 " + peso(r.sp.on) + " 원화 환산 " + won(r.prepayKrw) + ", 1페소 = " + state.rate + "원 기준)\n  ※ 환율에 따라 달라질 수 있어, 입금하실 때 정확한 금액을 다시 확인해 드립니다.\n";
         else t += "→ " + (r.sp.dep || r.sp.pre ? "예약 시 결제 " + nowStr(r.member ? Object.assign({}, r.sp, { dep: r.sp.dep - r.member }) : r.sp) + (r.member ? " (예약금 " + won(r.sp.dep) + "에서 카페 회원 할인 " + won(r.member) + ")" : "") : "예약금 없음") + (onsiteStr(r.sp) ? " / 현장결제 " + onsiteStr(r.sp) : "") + "\n";
         if (r.offKnown && r.lines.length && krwOf(r.off) > krwOf(r.sp)) t += "  (참고: 업체 공식 요금은 " + priceStr(r.off) + "입니다.)\n"; // 공식이 더 싸 보이면 빼기(감사 PB-B-18)
@@ -840,6 +842,7 @@
       if (shop.rent && e) return Rent.after(shop, e);
       if (shop.villa && e) return Villa.after(shop, e); // 풀빌라: 예약 내용 전부 + 구글맵 위치(원장 261130-40)
       if (shop.afterBy) return reHit(shop.afterBy.match, e && e.option) ? shop.afterBy.yes : shop.afterBy.no; // 어메이징쇼: 솔타나 투숙이면 객실 테이블, 아니면 따로 안내(감사 PB-C-18)
+      if (shop.afterOnsite && e && +(e.q || {}).onsite > 0) return (shop.items.some(function (it) { return it.key !== "onsite" && +e.q[it.key] > 0; }) ? shop.afterOnsite.mix : shop.afterOnsite.only); // 비원 현장주문(12-05)
       if (shop.afterText) return shop.afterText;
       if (shop.after === "customer_channel") return "★ " + shop.name + " 예약이 완료되었습니다.\n아래 " + (shop.channelName || shop.name) + " 카카오톡 채널로 연락하셔서 \"" + B + "를 통해 " + eul(shop.name) + " 예약한 " + who + "\"이라고 말씀해 주세요. " + (shop.noPickup ? "이용 시간과 준비물" : "픽업 시간과 준비물") + " 등 상세 내용을 업체에서 바로 안내해 드립니다.\n" + (shop.channel || "(업체 채널 주소 확인 필요)") + (shop.meet ? "\n" + shop.meet : "");
       if (shop.after === "vendor_contacts") return "★ " + shop.name + " 예약이 완료되었습니다.\n알려 주신 카카오톡 ID(연락처)로 " + shop.name + "에서 직접 연락드려 " + (shop.vendorPays ? "일정·결제와 " : "") + "픽업 시간과 상세 내용을 안내해 드립니다. 카카오톡 ID 검색 허용과 친구 추가 차단 해제를 꼭 확인해 주세요." + (shop.payback ? "\n" + shop.payback : "");
