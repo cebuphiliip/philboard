@@ -2216,11 +2216,17 @@
     if (letters + hangul >= 8 && hangul < (letters + hangul) * 0.3) return { dest: "ota", why: "한국어가 아닌 메시지" };
     return { dest: "kakao", why: "한국어 메시지" };
   }
-  function replyDest(text) { var g = guessDest(text); return REPLY.dest ? { dest: REPLY.dest, why: "직접 고름", auto: false } : { dest: g.dest, why: g.why, auto: true }; }
+  function replyDest(text) {
+    if (REPLY.dest) return { dest: REPLY.dest, why: "직접 고름", auto: false };
+    var att = REPLY.att || [];
+    if (att.some(function (x) { return x.kind === "chat" && x.info && x.info.kakao; })) return { dest: "kakao", why: "카톡 대화 TXT 첨부", auto: true }; // 카톡 내보내기 파일이면 카톡 손님(영어로 써도)
+    if (!String(text || "").trim() && att.length) return { dest: "kakao", why: "첨부만 있음 — 기본값 카톡", auto: true };
+    var g = guessDest(text); return { dest: g.dest, why: g.why, auto: true };
+  }
   function destChips(text) {
     var d = replyDest(text);
     return '<b style="font-size:14px">보낼 곳</b> ' + ["kakao", "ota"].map(function (k) { return '<button class="btn sm ' + (d.dest === k ? "gold" : "ghost") + '" data-rdest="' + k + '">' + DEST_NAME[k] + "</button>"; }).join(" ") +
-      ' <span class="note">' + (d.auto ? "자동 판별 — " + esc(d.why) + (String(text || "").trim() ? "" : "(메시지를 붙여 넣으면 다시 봅니다)") : '직접 고름 <button class="btn sm ghost" data-rdest="auto">자동으로</button>') + "</span>" +
+      ' <span class="note">' + (d.auto ? "자동 판별 — " + esc(d.why) + (String(text || "").trim() || (REPLY.att || []).length ? "" : "(메시지를 붙여 넣으면 다시 봅니다)") : '직접 고름 <button class="btn sm ghost" data-rdest="auto">자동으로</button>') + "</span>" +
       (d.dest === "kakao" ? '<div class="note" style="margin-top:2px">카톡: 솔타나 에어비앤비·아고다 판매 언급 안 함 · 솔타나 예약처는 스마트스토어</div>' : '<div class="note" style="margin-top:2px">에어비앤비·아고다: 솔타나 호스트로 답함 · 게시글 링크 넣을 수 있음 · 카톡·계좌 등 플랫폼 밖 연락은 안 권함</div>');
   }
   /* 장부 후보 — 메시지·메모에 손님 이름이 나오거나 이용일(12/20·12월 20일·2026-12-20)이 나오는 예약, 이름 맞는 것 먼저, 많아야 5건.
@@ -2250,11 +2256,174 @@
   }
   function replyKeep() { try { if (REPLY.res) sessionStorage.setItem("pb_reply_res", JSON.stringify(REPLY.res)); else sessionStorage.removeItem("pb_reply_res"); } catch (e) { } }
   function replyMsg(m) { REPLY.msg = m; var el = $("#rMsg"); if (el) el.textContent = m; }
+  /* ── [📎 첨부] 1단계(12-05 원장 261205-144·153) — 카톡 대화 TXT · 캡처 이미지(최대 8장) · PDF 를 답장 AI 에 같이 보낸다.
+     첨부는 이 화면의 메모리에만 둔다(sessionStorage·장부·서버 어디에도 저장하지 않음 — 새로고침·[비우기]·로그아웃하면 사라짐).
+     대화 TXT·CSV: 형식을 맞추지 않고 대화 전체를 보낸다(원장 261205-158 — 말한 사람·맥락은 AI 가 스스로 파악). 6만 자를 넘을 때만 앞부분을 덜고 알린다.
+     보내기 전 전화·이메일·여권·주민번호 모양을 가린다(maskPII — 서버 retrieve.js 와 같은 규칙, check_ai.py RA 가 비교).
+     이미지: canvas 로 긴 변 2,000px·JPEG 0.85 로 줄인다(위치 정보 같은 사진 속 숨은 정보도 빠짐). 아주 긴 캡처는 위아래로 나눠 보낸다.
+     PDF: 4MB·10쪽까지, 암호 걸린 PDF 는 못 읽는다. 첨부 합계 8MB 까지. 캡처·PDF 속 글자는 폰에서 못 가린다 → 서버 규칙으로 '답장에 다시 쓰지 않기'. */
+  var ATT = { max: 8 * 1024 * 1024, chat: 60000, img: 8, pdf: 3, pdfMB: 4, pdfPages: 10, busy: false };
+  REPLY.att = [];
+  /* 개인정보 모양 가리기 — 서버 supabase/pb-reply/retrieve.js maskPII 와 같은 규칙(고치면 두 곳 같이) */
+  function maskPII(s) {
+    var n = 0, t = String(s || "");
+    var sub = function (re, label) { t = t.replace(re, function (all, pre) { n++; return pre + label; }); };
+    sub(/(^|[^A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g, "[이메일]");
+    sub(/(^|[^0-9])\d{6}[ -]?[1-4]\d{6}(?![0-9])/g, "[주민번호]");
+    sub(/(^|[^0-9+])\+\d{1,3}[ .-]?\(?\d{1,4}\)?(?:[ .-]?\d{2,4}){2,4}(?![0-9])/g, "[전화번호]");
+    sub(/(^|[^0-9])01[016789][ .-]?\d{3,4}[ .-]?\d{4}(?![0-9])/g, "[전화번호]");
+    sub(/(^|[^0-9])09\d{2}[ .-]?\d{3}[ .-]?\d{4}(?![0-9])/g, "[전화번호]");
+    sub(/(^|[^0-9])0\d{1,2}[ )-]\d{3,4}[ .-]\d{4}(?![0-9])/g, "[전화번호]");
+    t = t.replace(/(^|[^0-9])(\d[\d-]{8,}\d)(?![0-9])/g, function (all, pre, num) { if (num.replace(/-/g, "").length < 10 || /--/.test(num)) return all; n++; return pre + "[긴 숫자]"; }); // 계좌·지캐시 등 10자리 넘는 숫자(원장 261205-158 다음 지시)
+    sub(/(^|[^A-Za-z0-9])(?!HM)[A-Za-z]{1,2}\d{7,8}[A-Za-z]?(?![A-Za-z0-9])/gi, "[여권번호]");
+    sub(/(^|[^A-Za-z0-9])[A-Za-z]\d{3}[A-Za-z]\d{4}(?![A-Za-z0-9])/g, "[여권번호]");
+    return { text: t, n: n };
+  }
+  /* 카톡 대화 내보내기 형식 읽기 — ① PC '[이름] [오후 3:12] 내용' + 날짜 줄 '----- 2026년 12월 5일 금요일 -----'
+     ② 폰 '2026. 12. 5. 오후 3:12, 이름 : 내용' ③ '2026년 12월 5일 오후 3:12, 이름 : 내용' ④ 영어 'Dec 5, 2026, 3:12 PM, Name : 내용'.
+     메시지 수·마지막 말한 사람·날짜만 본다(화면 표시용). 형식이 달라도 글자는 그대로 AI 에 간다. */
+  var KT = {
+    day: /^-{3,}\s*(\d{4})년 (\d{1,2})월 (\d{1,2})일/,
+    a: /^\[([^\]]+)\] \[(?:오전|오후|AM|PM) ?\d{1,2}:\d{2}(?: ?(?:AM|PM))?\] /,
+    b: /^(\d{4})\. ?(\d{1,2})\. ?(\d{1,2})\.? (?:오전|오후) \d{1,2}:\d{2}, (.+?) : /,
+    c: /^(\d{4})년 (\d{1,2})월 (\d{1,2})일 (?:오전|오후) \d{1,2}:\d{2}, (.+?) : /,
+    e: /^([A-Z][a-z]{2}) (\d{1,2}), (\d{4}),? \d{1,2}:\d{2} ?(?:AM|PM), (.+?) : /,
+    csv: /^(\d{4})-(\d{2})-(\d{2}) \d{1,2}:\d{2}(?::\d{2})?,("(?:[^"]|"")*"|[^,]*),/
+  };
+  var MON = { Jan: 1, Feb: 2, Mar: 3, Apr: 4, May: 5, Jun: 6, Jul: 7, Aug: 8, Sep: 9, Oct: 10, Nov: 11, Dec: 12 };
+  function ymd(y, m, d) { return y + "-" + ("0" + m).slice(-2) + "-" + ("0" + d).slice(-2); }
+  function chatInfo(t) {
+    var n = 0, last = null, day = "";
+    String(t || "").split(/\r?\n/).forEach(function (l) {
+      var m;
+      if ((m = KT.day.exec(l))) { day = ymd(m[1], m[2], m[3]); return; }
+      if ((m = KT.a.exec(l))) { n++; last = { name: m[1], day: day }; return; }
+      if ((m = KT.b.exec(l) || KT.c.exec(l))) { n++; last = { name: m[4], day: ymd(m[1], m[2], m[3]) }; return; }
+      if ((m = KT.e.exec(l))) { n++; last = { name: m[4], day: ymd(m[3], MON[m[1]] || 1, m[2]) }; return; }
+      if ((m = KT.csv.exec(l))) { n++; last = { name: m[4].replace(/^"|"$/g, "").replace(/""/g, '"'), day: ymd(m[1], m[2], m[3]) }; }
+    });
+    return { n: n, last: last, kakao: n >= 2 };
+  }
+  /* 대화의 최근 부분 — 끝에서 max 자, 줄 처음에서 자른다. PC 형식이면 잘린 곳 앞의 마지막 날짜 줄을 앞에 붙여 날짜를 잃지 않게 */
+  function chatTail(t, max) {
+    t = String(t || ""); if (t.length <= max) return t;
+    var cut = t.length - max, nl = t.indexOf("\n", cut); cut = nl >= 0 && nl < t.length - 1 ? nl + 1 : cut;
+    var before = t.slice(0, cut), dl = "", re = /^-{3,}\s*\d{4}년 \d{1,2}월 \d{1,2}일.*$/gm, m;
+    while ((m = re.exec(before))) dl = m[0];
+    return "(…앞부분 생략…)\n" + (dl ? dl + "\n" : "") + t.slice(cut);
+  }
+  function readAs(blob, how) { return new Promise(function (ok, no) { var fr = new FileReader(); fr.onload = function () { ok(fr.result); }; fr.onerror = function () { no(new Error("파일을 읽지 못했습니다")); }; if (how === "url") fr.readAsDataURL(blob); else if (how === "buf") fr.readAsArrayBuffer(blob); else fr.readAsText(blob, "utf-8"); }); }
+  /* TXT — 큰 대화 파일도 빨리: 머리 600바이트 + 끝 256KB 만 읽는다.
+     맨 위 '○○ 님과 카카오톡 대화'·'저장한 날짜' 줄(손님 이름 — 장부 연결에 씀)은 최근 부분만 남길 때도 늘 앞에 붙인다(head) */
+  var KT_HEAD = /카카오톡 대화|KakaoTalk|저장한 날짜|Date Saved|^DATE,USER,MESSAGE/i;
+  function readChat(file) {
+    var big = file.size > 300 * 1024;
+    return Promise.all([readAs(file.slice(0, 600)), readAs(big ? file.slice(file.size - 256 * 1024) : file)]).then(function (r) {
+      var nl = function (x) { return String(x || "").replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n"); };
+      var hl = nl(r[0]).split("\n").slice(0, 2).filter(function (l) { return KT_HEAD.test(l); }), body = nl(r[1]);
+      if (big) body = body.slice(body.indexOf("\n") + 1); // 중간에서 잘린 첫 줄은 버린다
+      else if (hl.length) body = body.split("\n").slice(hl.length).join("\n");
+      body = body.replace(/\n{3,}/g, "\n\n").replace(/^\n+/, "");
+      var mh = maskPII(hl.join("\n")), mk = maskPII(body), info = chatInfo(mk.text);
+      return { kind: "chat", name: file.name, head: mh.text, text: mk.text, big: big, masked: mh.n + mk.n, info: info, drop: Math.max(0, mh.text.length + 1 + mk.text.length - ATT.chat), bytes: new Blob([mh.text + chatTail(mk.text, ATT.chat)]).size };
+    });
+  }
+  /* 대화 하나를 max 자 안으로 — 머리 줄 + 최근 부분 */
+  function chatOf(x, max) {
+    var hd = x.head ? x.head + "\n" : "", room = Math.max(500, max - hd.length), tail = chatTail(x.text, room);
+    if (x.big && tail.indexOf("(…앞부분 생략…)") !== 0) tail = "(…앞부분 생략…)\n" + tail;
+    return hd + tail;
+  }
+  /* 이미지 — 긴 변 2,000px JPEG. 세로가 가로의 2.4배를 넘는 긴 캡처는 위아래로 나눠(최대 4조각) 글자가 뭉개지지 않게 */
+  function readImage(file) {
+    return new Promise(function (ok, no) {
+      var url = URL.createObjectURL(file), img = new Image();
+      img.onload = function () {
+        var w = img.naturalWidth, h = img.naturalHeight; URL.revokeObjectURL(url);
+        if (!w || !h) return no(new Error("사진을 읽지 못했습니다(" + file.name + ")"));
+        var parts = Math.min(4, Math.max(1, Math.ceil(h / (w * 2.4)))), ph = Math.ceil(h / parts), out = [], bytes = 0, ow = 0, oh = 0;
+        for (var i = 0; i < parts; i++) {
+          var sh = Math.min(ph, h - i * ph), k = Math.min(1, 2000 / Math.max(w, sh)), c = document.createElement("canvas");
+          c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(sh * k));
+          var x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, i * ph, w, sh, 0, 0, c.width, c.height);
+          var q = 0.85, du = c.toDataURL("image/jpeg", q);
+          while (du.length > 1.5e6 && q > 0.5) { q -= 0.15; du = c.toDataURL("image/jpeg", q); }
+          var b64 = du.slice(du.indexOf(",") + 1); out.push(b64); bytes += b64.length; ow = c.width; oh += c.height;
+        }
+        ok({ kind: "image", name: file.name, parts: out, bytes: bytes, size: w + "×" + h, out: ow + "×" + oh });
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); no(new Error("사진을 읽지 못했습니다(" + file.name + ") — 캡처를 JPG·PNG 로 다시 저장해 넣어 주세요.")); };
+      img.src = url;
+    });
+  }
+  /* PDF — 4MB·10쪽까지(쪽 수는 PDF 안의 쪽 표시를 센다. 못 세면 1MB 까지만), 암호 PDF 는 거절 */
+  function pdfPages(s) { var n = (s.match(/\/Type\s*\/Page(?![A-Za-z])/g) || []).length; if (n) return n; var m, mx = 0, re = /\/Type\s*\/Pages\b[^>]*?\/Count\s+(\d+)|\/Count\s+(\d+)[^>]*?\/Type\s*\/Pages\b/g; while ((m = re.exec(s))) mx = Math.max(mx, +(m[1] || m[2])); return mx; }
+  function readPdf(file) {
+    if (file.size > ATT.pdfMB * 1024 * 1024) return Promise.reject(new Error("PDF 가 너무 큽니다(" + mb(file.size) + " — " + ATT.pdfMB + "MB 까지). 필요한 쪽만 캡처해서 넣어 주세요."));
+    return readAs(file, "buf").then(function (buf) {
+      var u = new Uint8Array(buf), s = "", CH = 32768;
+      for (var i = 0; i < u.length; i += CH) s += String.fromCharCode.apply(null, u.subarray(i, i + CH));
+      if (s.slice(0, 1024).indexOf("%PDF") < 0) throw new Error("PDF 파일이 아닙니다(" + file.name + ")");
+      if (/\/Encrypt\b/.test(s)) throw new Error("암호가 걸린 PDF 는 읽지 못합니다(" + file.name + "). 필요한 쪽을 캡처해서 넣어 주세요.");
+      var pg = pdfPages(s);
+      if (pg > ATT.pdfPages) throw new Error("PDF 가 " + pg + "쪽입니다(" + ATT.pdfPages + "쪽까지). 필요한 쪽만 캡처해서 넣어 주세요.");
+      if (!pg && file.size > 1024 * 1024) throw new Error("쪽 수를 알 수 없는 큰 PDF 입니다(" + file.name + "). 필요한 쪽만 캡처해서 넣어 주세요.");
+      return readAs(file, "url").then(function (du) { var b64 = String(du).slice(String(du).indexOf(",") + 1); return { kind: "pdf", name: file.name, data: b64, bytes: b64.length, pages: pg }; });
+    });
+  }
+  function mb(b) { return b < 100 * 1024 ? Math.max(1, Math.round(b / 1024)) + "KB" : (b / 1024 / 1024).toFixed(b < 1024 * 1024 ? 2 : 1) + "MB"; }
+  function attBytes(list) { return (list || REPLY.att).reduce(function (a, x) { return a + x.bytes; }, 0); }
+  function attKind(f) { var n = String(f.name || "").toLowerCase(), t = String(f.type || ""); return /\.(txt|csv)$/.test(n) || t === "text/plain" || t === "text/csv" ? "chat" : /\.pdf$/.test(n) || t === "application/pdf" ? "pdf" : /^image\//.test(t) || /\.(jpe?g|png|gif|webp|heic|heif|bmp)$/.test(n) ? "image" : ""; }
+  function attMsg(m) { var el = $("#rattMsg"); if (el) el.textContent = m; }
+  /* 고른 파일을 차례로 읽어 REPLY.att 에 더한다 — 장 수·쪽 수·합계 8MB 를 넘는 것은 빼고 까닭을 알린다 */
+  function addAttach(files) {
+    files = Array.prototype.slice.call(files || []); if (!files.length) return;
+    ATT.busy = true; ATT.skip = []; render(); attMsg("첨부 읽는 중… (" + files.length + "개)");
+    var skip = [], cut = 0, seq = Promise.resolve();
+    files.forEach(function (f) {
+      seq = seq.then(function () {
+        var k = attKind(f), cnt = REPLY.att.filter(function (x) { return x.kind === k; }).length;
+        if (!k) { skip.push(f.name + " — TXT·사진·PDF 만 넣을 수 있습니다"); return; }
+        if (k === "image" && cnt >= ATT.img) { skip.push(f.name + " — 캡처는 " + ATT.img + "장까지"); return; }
+        if (k === "pdf" && cnt >= ATT.pdf) { skip.push(f.name + " — PDF 는 " + ATT.pdf + "개까지"); return; }
+        return (k === "chat" ? readChat(f) : k === "pdf" ? readPdf(f) : readImage(f)).then(function (a) {
+          if (attBytes() + a.bytes > ATT.max) { skip.push(f.name + " — 첨부 합계가 8MB 를 넘습니다"); return; }
+          REPLY.att.push(a); if (a.kind === "chat" && (a.big || a.drop)) cut++;
+        }, function (e) { skip.push(e.message || String(e)); });
+      });
+    });
+    return seq.then(function () { ATT.busy = false; ATT.skip = skip; render(); if (skip.length) toast("넣지 못한 첨부 " + skip.length + "개 — 아래 안내를 봐 주세요"); else if (cut) toast("대화가 길어 최근 " + num(ATT.chat) + "자만 보냅니다(앞부분 덜어 냄)"); });
+  }
+  /* 보낼 때 — 대화 TXT 가 여러 개면 합쳐 15,000자 안에서 파일마다 최근 부분 */
+  function attPayload() {
+    var chats = REPLY.att.filter(function (x) { return x.kind === "chat"; }), per = chats.length ? Math.floor(ATT.chat / chats.length) : 0;
+    var chat = chats.map(function (x, i) { return (chats.length > 1 ? "=== 대화 " + (i + 1) + " ===\n" : "") + chatOf(x, per); }).join("\n\n");
+    var images = []; REPLY.att.forEach(function (x) { if (x.kind === "image") x.parts.forEach(function (p) { images.push({ media_type: "image/jpeg", data: p }); }); });
+    var pdfs = REPLY.att.filter(function (x) { return x.kind === "pdf"; }).map(function (x) { return { data: x.data }; });
+    return { chat: chat, images: images, pdfs: pdfs, shots: REPLY.att.filter(function (x) { return x.kind === "image"; }).length };
+  }
+  function attList() {
+    var A = REPLY.att, h = '<div data-key="ratt" style="margin-top:8px;padding:8px 10px;border-radius:10px;background:#F6F7F9">' +
+      '<div class="row" style="flex-wrap:wrap;gap:6px;align-items:center"><button class="btn sm" id="rattAdd"' + (ATT.busy ? " disabled" : "") + '>📎 첨부</button><span class="note">카톡 대화 TXT·CSV · 캡처(' + ATT.img + '장까지) · PDF(' + ATT.pdfPages + '쪽까지)</span></div>' +
+      '<input type="file" id="rfile" multiple accept=".txt,.csv,text/plain,text/csv,image/*,.pdf,application/pdf" style="display:none">';
+    if (A.length) h += '<ul style="margin:6px 0 0;padding:0;list-style:none;font-size:14px">' + A.map(function (x, i) {
+      var d = x.kind === "chat" ? "💬 <b>대화 " + (/\.csv$/i.test(x.name) ? "CSV" : "TXT") + "</b> " + esc(x.name) + ' <span class="note">· ' + (x.info.kakao ? "메시지 약 " + num(x.info.n) + "개" + (x.info.last ? " · 마지막 " + esc((x.info.last.day ? x.info.last.day.slice(5).replace("-", "/") + " " : "") + x.info.last.name) : "") : "글자 그대로 보냄(누가 말했는지는 AI 가 봄)") + " · " + (x.big || x.drop ? "" : "전체 ") + num(chatOf(x, ATT.chat).length) + "자" + (x.masked ? " · 가린 곳 " + x.masked + "군데" : "") + "</span>" + (x.big || x.drop ? '<div class="note" style="color:#B42318">대화가 길어 앞부분을 덜어 냈습니다 — 최근 ' + num(ATT.chat) + "자만 보냅니다(맨 위 머리 줄은 남김)</div>" : "")
+        : x.kind === "pdf" ? "📄 <b>PDF</b> " + esc(x.name) + ' <span class="note">· ' + (x.pages ? x.pages + "쪽" : "쪽 수 모름") + " · " + mb(x.bytes) + "</span>"
+          : "🖼 <b>캡처</b> " + esc(x.name) + ' <span class="note">· ' + esc(x.size) + " → " + esc(x.out) + (x.parts.length > 1 ? " (" + x.parts.length + "조각)" : "") + " · " + mb(x.bytes) + "</span>";
+      return '<li style="display:flex;gap:6px;align-items:flex-start;padding:4px 0;border-top:1px solid #E6E8EC"><span style="flex:1;min-width:0;word-break:break-all">' + d + '</span><button class="btn sm ghost" data-rattdel="' + i + '" aria-label="첨부 빼기">✕</button></li>';
+    }).join("") + "</ul>";
+    var sk = ATT.skip || [];
+    h += '<p class="note" id="rattMsg" style="margin:6px 0 0">' + (ATT.busy ? "첨부 읽는 중… " : "") + (A.length ? "합계 " + mb(attBytes()) + " / 8MB · " : "") +
+      (A.length ? "첨부는 이 화면에만 두고 저장하지 않습니다. 긴 대화는 건당 AI 사용료가 0.1~0.3달러쯤 듭니다. 대화 속 전화·이메일·여권번호는 가려서 보냅니다. 캡처·PDF 속 글자는 가리지 못해, AI가 답장에 다시 쓰지 않게 했습니다." : "질문이 길거나 대화가 이어지면 카톡 대화 내보내기(TXT·CSV)·캡처를 넣으세요. 대화는 전체를 보내니 형식은 맞추지 않아도 됩니다. 질문 칸을 비우면 대화의 마지막 손님 말에 답합니다.") + "</p>" +
+      (sk.length ? '<p class="note" style="margin:4px 0 0;color:#B42318">넣지 못한 것: ' + sk.map(esc).join(" / ") + "</p>" : "") + "</div>";
+    return h;
+  }
   function viewReply() {
     var R = REPLY, j = R.res, r = j && j.result, u = j && j.usage, mo = j && j.month, rate = +state.fx || S.usdRate;
     var h = '<div class="card"><h2 style="margin:0 0 6px">AI 답장 초안</h2>' +
       '<p class="note" style="margin:0 0 8px">손님 메시지를 붙여 넣으면 손님이 쓴 언어로 답장 초안을 만듭니다. <b>자동으로 보내지 않습니다 — 보내기 전에 꼭 읽고 고쳐 주세요.</b></p>' +
-      '<textarea id="rmsg" style="min-height:160px" placeholder="손님이 보낸 메시지를 그대로 붙여 넣으세요 — 카톡이든 에어비앤비·아고다든, 어느 언어든(이어지는 대화면 마지막 몇 개)"></textarea>' +
+      '<textarea id="rmsg" style="min-height:160px" placeholder="손님이 보낸 메시지를 그대로 붙여 넣으세요 — 카톡이든 에어비앤비·아고다든, 어느 언어든(이어지는 대화면 마지막 몇 개). 대화 TXT·캡처를 첨부했으면 비워 둬도 됩니다 — 마지막 손님 말에 답합니다."></textarea>' +
+      attList() +
       '<div id="rdest" data-key="rdest" style="margin-top:8px;padding:8px 10px;border-radius:10px;background:#F6F7F9">' + destChips(draftGet("rmsg")) + "</div>" +
       '<label for="rnote" style="margin-top:8px">메모(선택) — 답장에 꼭 넣을 내용·방향</label><textarea id="rnote" style="min-height:64px" placeholder="예: 12/20 솔타나 객실 있음 · 호핑은 내일 확인해서 안내"></textarea>' +
       '<div class="row" style="margin-top:8px;flex-wrap:wrap"><button class="btn gold" id="doReply"' + (R.busy ? " disabled" : "") + ">" + (R.busy ? "만드는 중…" : "답장 초안 만들기") + '</button><button class="btn sm ghost" id="replyClear">비우기</button></div>' +
@@ -2262,7 +2431,7 @@
     if (!r) return h;
     var checks = (r.checks || []).filter(function (x) { return String(x || "").trim(); });
     h += '<div class="card" data-key="rres" style="margin-top:12px">' +
-      '<div style="display:flex;flex-wrap:wrap;gap:6px"><span class="badge" style="background:#1F3A5F;color:#fff">보낼 곳: ' + esc(DEST_NAME[j.dest] || "-") + (j.dest_auto ? " (자동)" : "") + '</span>' + (r.phase ? '<span class="badge">' + esc(r.phase) + "</span>" : "") + '<span class="badge">상담 단계: ' + esc(r.stage || "-") + '</span><span class="badge">상품: ' + esc(r.product || "-") + '</span><span class="badge">언어: ' + esc(r.lang || "-") + "</span>" +
+      '<div style="display:flex;flex-wrap:wrap;gap:6px"><span class="badge" style="background:#1F3A5F;color:#fff">보낼 곳: ' + esc(DEST_NAME[j.dest] || "-") + (j.dest_auto ? " (자동)" : "") + '</span>' + (r.phase ? '<span class="badge">' + esc(r.phase) + "</span>" : "") + '<span class="badge">상담 단계: ' + esc(r.stage || "-") + '</span><span class="badge">상품: ' + esc(r.product || "-") + '</span><span class="badge">언어: ' + esc(r.lang || "-") + "</span>" + (j.att_note ? '<span class="badge">첨부: ' + esc(j.att_note) + "</span>" : "") +
         '<span class="badge' + (r.ledger_match ? " ok" : "") + '">장부: ' + (r.ledger_match ? esc(r.ledger_match) : j.ledger_n ? "후보 " + j.ledger_n + "건 — 같은 손님인지 애매" : "맞는 예약 못 찾음") + "</span></div>" +
       (r.dest_doubt ? '<div style="margin-top:8px;padding:8px 10px;border-radius:10px;background:#FFF1F0;border:1.5px solid #E0A0A0;font-size:14px">보낼 곳 확인: ' + esc(r.dest_doubt) + ' <button class="btn sm" data-rredo="' + (j.dest === "ota" ? "kakao" : "ota") + '">' + DEST_NAME[j.dest === "ota" ? "kakao" : "ota"] + "용으로 다시 만들기</button></div>" : "") +
       '<div class="out"><div class="hd"><b>답장 초안' + (r.reply0 != null && r.reply !== r.reply0 ? ' <span class="badge">손으로 고침</span>' : "") + "</b><span>" + (r.reply0 != null && r.reply !== r.reply0 ? '<button class="btn sm ghost" id="replyReset">원래대로</button> ' : "") + '<button class="btn sm gold" id="replyCopy">복사</button></span></div>' +
@@ -2441,7 +2610,8 @@
     if (t.id === "replyQuote") {
       var qr = REPLY.res && REPLY.res.result, qtx = (($("#rmsg") || {}).value || "") + ((($("#rnote") || {}).value || "").trim() ? "\n" + $("#rnote").value : ""), qm = function (m) { var el = $("#rqMsg"); if (el) el.textContent = m; };
       if (!qr) return;
-      if (!qtx.trim()) return qm("손님 메시지가 비어 있습니다 — 메시지를 다시 붙여 넣어 주세요.");
+      if (!(($("#rmsg") || {}).value || "").trim()) { var qch = attPayload().chat; if (qch) qtx = chatTail(qch, 6000) + "\n" + qtx; } // 질문 칸이 비면 첨부한 대화의 최근 부분으로(pb-parse 는 8,000자까지)
+      if (!qtx.trim()) return qm("손님 메시지가 비어 있습니다 — 메시지를 다시 붙여 넣거나 대화 TXT 를 첨부해 주세요.");
       if (!sb || !sess) return qm("견적 담기는 로그인한 뒤에 쓸 수 있습니다. [장부] 화면에서 로그인해 주세요.");
       qm("견적에 담는 중… AI가 날짜·인원을 읽습니다(10~40초)");
       aiFill(qtx, shopsFromNames(qr.shops)).then(function (msg) { toast("견적에 담았습니다"); qm(msg); }).catch(function (e) { qm("견적 담기 실패: " + koErr(e.message || String(e))); });
@@ -2449,23 +2619,30 @@
     }
     if (t.id === "doReply") {
       if (REPLY.busy) return;
-      var rtx = $("#rmsg").value, rnt = $("#rnote").value, rdd = replyDest(rtx), rled = ledgerCands(rtx + "\n" + rnt);
-      if (!rtx.trim()) return replyMsg("손님 메시지를 먼저 붙여 넣어 주세요.");
+      if (ATT.busy) return replyMsg("첨부를 읽는 중입니다 — 끝나면 다시 눌러 주세요.");
+      var rtx = $("#rmsg").value, rnt = $("#rnote").value, rdd = replyDest(rtx), ap = attPayload(), rled = ledgerCands(rtx + "\n" + rnt + (ap.chat ? "\n" + ap.chat : ""));
+      if (!rtx.trim() && !REPLY.att.length) return replyMsg("손님 메시지를 붙여 넣거나 [📎 첨부]로 대화 TXT·캡처를 넣어 주세요.");
+      if (rtx.length > 6000) return replyMsg("질문 칸이 너무 깁니다(6,000자까지). 긴 대화는 [📎 첨부]로 대화 TXT 를 넣고, 질문 칸에는 답할 메시지만 남겨 주세요.");
       if (!sb || !sess) return replyMsg("AI 답장은 로그인한 뒤에 쓸 수 있습니다. [장부] 화면에서 로그인해 주세요.");
-      REPLY.busy = true; REPLY.msg = "AI가 답장을 쓰는 중… (10~30초)"; render();
-      fresh().then(function () { return api("/functions/v1/pb-reply", { method: "POST", auth: true, timeout: 90000, body: { text: rtx, note: rnt, dest: rdd.dest, today: today(), ledger: rled } }); }).then(function (j) {
+      var rbody = { text: rtx, note: rnt, dest: rdd.dest, today: today(), ledger: rled };
+      if (ap.chat) rbody.chat = ap.chat; if (ap.images.length) rbody.images = ap.images; if (ap.pdfs.length) rbody.pdfs = ap.pdfs;
+      var withAtt = !!REPLY.att.length;
+      REPLY.busy = true; REPLY.msg = "AI가 답장을 쓰는 중… (" + (withAtt ? "첨부가 있어 20~60초" : "10~30초") + ")"; render();
+      fresh().then(function () { return api("/functions/v1/pb-reply", { method: "POST", auth: true, timeout: withAtt ? 140000 : 90000, body: rbody }); }).then(function (j) {
         if (!j || !j.result || typeof j.result.reply !== "string") throw new Error((j && j.error) || "결과가 비어 있습니다.");
-        j.dest = j.dest || rdd.dest; j.dest_auto = rdd.auto; j.ledger_n = rled.length; j.result.reply0 = j.result.reply; REPLY.res = j; REPLY.busy = false; replyKeep();
+        j.dest = j.dest || rdd.dest; j.dest_auto = rdd.auto; j.ledger_n = rled.length; j.att_note = withAtt ? [ap.chat ? "대화 TXT " + num(ap.chat.length) + "자" : "", ap.shots ? "캡처 " + ap.shots + "장" : "", ap.pdfs.length ? "PDF " + ap.pdfs.length + "개" : ""].filter(Boolean).join(" · ") : ""; j.result.reply0 = j.result.reply; REPLY.res = j; REPLY.busy = false; replyKeep();
         REPLY.msg = "답장 초안을 만들었습니다. 아래 초안을 읽고 고친 뒤 [복사]해서 보내 주세요."; render(); toast("답장 초안을 만들었습니다");
         var rc = state.view === "reply" && $('[data-key="rres"]'); if (rc) window.scrollTo(0, rc.getBoundingClientRect().top + window.pageYOffset - 70);
       }).catch(function (e) { REPLY.busy = false; REPLY.msg = "AI 답장 실패: " + koErr(e.message || String(e)); render(); });
       return;
     }
+    if (t.id === "rattAdd") { var rf = $("#rfile"); if (rf) rf.click(); return; }
+    if (d.rattdel != null) { REPLY.att.splice(+d.rattdel, 1); ATT.skip = []; return render(); }
     if (t.id === "replyCopy") { var rout = $("#rout"); return copy(rout ? rout.value : ""); }
     if (t.id === "replyReset") { if (REPLY.res && REPLY.res.result && REPLY.res.result.reply0 != null) { REPLY.res.result.reply = REPLY.res.result.reply0; replyKeep(); } return render(); }
     if (t.id === "replyClear") {
-      if ((($("#rmsg") || {}).value || REPLY.res) && !confirm("붙여 넣은 메시지·메모와 만든 답장 초안을 비울까요?")) return;
-      draftClear(["rmsg", "rnote"]); REPLY.res = null; REPLY.msg = ""; REPLY.dest = null; try { sessionStorage.removeItem("pb_reply_dest"); } catch (e) { } replyKeep(); return render();
+      if ((($("#rmsg") || {}).value || REPLY.res || REPLY.att.length) && !confirm("붙여 넣은 메시지·메모·첨부와 만든 답장 초안을 비울까요?")) return;
+      draftClear(["rmsg", "rnote"]); REPLY.att = []; ATT.skip = []; REPLY.res = null; REPLY.msg = ""; REPLY.dest = null; try { sessionStorage.removeItem("pb_reply_dest"); } catch (e) { } replyKeep(); return render();
     }
     if (t.id === "doParse") { var n = parsePaste($("#paste").value); refreshQuote(); return toast(n ? n + "개 항목을 읽었습니다" : "읽을 수 있는 항목이 없습니다"); }
     if (t.id === "doAi") {
@@ -2539,7 +2716,7 @@
     }
     if (t.id === "sbLogout") {
       if (!confirm("로그아웃하면 이 기기에서 넷가·숙소 원가·계좌가 잠기고, 다시 로그인해야 견적을 낼 수 있습니다." + (state.bookings.length ? " (이 기기의 장부는 그대로 남습니다)" : "") + " 로그아웃할까요?")) return;
-      var tk = sess && sess.access_token; setSess(null); sync.msg = ""; store.set("pkey", null); REPLY.vouchers = []; VOU.at = 0;
+      var tk = sess && sess.access_token; setSess(null); sync.msg = ""; store.set("pkey", null); REPLY.vouchers = []; REPLY.att = []; VOU.at = 0;
       var bye = function () { if (PRIV.remote) location.reload(); else render(); };
       if (tk) fetch(CFG.url + "/auth/v1/logout", { method: "POST", headers: { apikey: CFG.key, Authorization: "Bearer " + tk } }).then(bye, bye); else bye(); return;
     }
@@ -2571,6 +2748,7 @@
   });
   document.addEventListener("change", function (ev) {
     var t = ev.target, d = t.dataset;
+    if (t.id === "rfile") { var rfs = Array.prototype.slice.call(t.files || []); t.value = ""; addAttach(rfs); return; } // [답장] 첨부 — 읽은 뒤 바로 비워 같은 파일을 다시 고를 수 있게
     if (t.id === "importBk") { var bf = t.files && t.files[0]; t.value = ""; if (bf) { var fr = new FileReader(); fr.onload = function () { var j = null; try { j = JSON.parse(fr.result); } catch (e) { } importBk(j); }; fr.readAsText(bf); } return; }
     if (t.id === "okChk") { var oc = Stay.resort(); state.stay.resort.okSig = t.checked ? oc.sig : ""; save(); return render(); }
     if (d.q) { state.cart[+d.e].q[d.q] = +t.value; return refreshQuote(); }
@@ -2593,6 +2771,6 @@
   var dl = document.createElement("datalist"); dl.id = "places"; dl.innerHTML = (S.places || []).map(function (p) { return '<option value="' + esc(p) + '">'; }).join(""); document.body.appendChild(dl);
   var verEl = $("#ver"); if (verEl) verEl.textContent = "필보드 버전 " + (window.PB_BUILD === "dev" ? "개발용(이 PC)" : window.PB_BUILD) + " · 요금 자료 " + D.version;
   fxFetch();
-  window.PB = { Calc: Calc, Text: Text, Stay: Stay, state: state, rcCompare: rcCompare, parsePaste: parsePaste, parseStayPaste: parseStayPaste, PRIV: PRIV, loadPrivate: loadPrivate, sync: sync, doSync: doSync, mergeRec: mergeRec, guessDest: guessDest, ledgerCands: ledgerCands, ensureInCart: ensureInCart };
+  window.PB = { Calc: Calc, Text: Text, Stay: Stay, state: state, rcCompare: rcCompare, parsePaste: parsePaste, parseStayPaste: parseStayPaste, PRIV: PRIV, loadPrivate: loadPrivate, sync: sync, doSync: doSync, mergeRec: mergeRec, guessDest: guessDest, ledgerCands: ledgerCands, ensureInCart: ensureInCart, maskPII: maskPII, chatInfo: chatInfo, chatTail: chatTail, REPLY: REPLY };
   if (!PRIV.ok && (store.get("pkey", null) || (sb && sess))) { PRIV.loading = true; render(); loadPrivate(); } else render();
 })();
