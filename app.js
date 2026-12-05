@@ -2016,10 +2016,21 @@
       });
       state.bookings = nb.sort(function (a, b) { return a.id.localeCompare(b.id); }); state.tomb = nt;
       save();
-      var done = function () { if (next()) return; syncMsg("동기화 완료 " + new Date().toLocaleTimeString("ko-KR") + " · 받은 것 " + changed + "건, 올린 것 " + ups.length + "건"); if (changed && state.view === "ledger") render(); };
+      var done = function () { loadVouchers(); if (next()) return; syncMsg("동기화 완료 " + new Date().toLocaleTimeString("ko-KR") + " · 받은 것 " + changed + "건, 올린 것 " + ups.length + "건"); if (changed && state.view === "ledger") render(); };
       if (!ups.length) return done();
       return api("/rest/v1/pb_bookings?on_conflict=user_id,id", { method: "POST", auth: true, prefer: "resolution=merge-duplicates,return=minimal", body: ups }).then(done);
     }).catch(function (e) { sync.again = false; sync.busy = false; syncMsg("동기화 실패: " + koErr(e.message || String(e))); });
+  }
+  /* 투윙스 바우처 목록(12-05 바우처 연결 1단계, 원장 261205-122) — 사장님 PC 의 estimate/voucher_sync.py 가 바탕화면 투윙스견적\ 폴더 이름만 읽어 pb_vouchers 에 올린다.
+     로그인한 계정(내부 자료 권한)만 읽힌다(RLS). 장부 동기화가 끝날 때 10분에 한 번 받아 [답장] 장부 연결 후보(REPLY.vouchers)로만 쓴다 — 기기에 저장하지 않는다.
+     이름·첫 이용일·상품·진행/완료·바우처 파일 유무뿐(연락처·금액·파일 내용 없음). '이름미상'은 ledgerCands 가 이름 대조에서 뺀다. */
+  var VOU = { at: 0 };
+  function loadVouchers() {
+    if (!sb || !sync.user || Date.now() - VOU.at < 6e5) return Promise.resolve();
+    VOU.at = Date.now();
+    return api("/rest/v1/pb_vouchers?select=name,first_date,items,has_voucher,done&order=first_date.asc.nullslast", { auth: true }).then(function (rows) {
+      REPLY.vouchers = (rows || []).map(function (r) { return { src: "투윙스 바우처", name: String(r.name || ""), first: r.first_date || "", last: "", items: String(r.items || ""), status: (r.done ? "완료" : "진행 중") + (r.has_voucher ? " · 바우처 있음" : "") }; });
+    }, function () { }); // 못 받으면 필보드 장부만으로 찾는다(10분 뒤 다시)
   }
   document.addEventListener("visibilitychange", function () { if (!document.hidden) syncSoon(); }); // 폰에서 앱으로 돌아오면 바로 합친다
   function syncBox() {
@@ -2161,7 +2172,7 @@
      만든 초안은 이 탭을 닫을 때까지 간직한다(카톡으로 복사하러 다녀와도 남게 — sessionStorage). */
   /* 12-05 v3(원장 261205-97·98): '투윙스 카톡 손님/솔타나 게스트' 두 버튼을 없앴다 — 같은 손님이 솔타나↔협력업체 손님으로 오간다.
      달라지는 것은 '보낼 곳'(카톡 / 에어비앤비·아고다)뿐: 메시지로 짐작해 배지로 보여 주고, 사장님이 누르면 바뀐다(dest = 직접 고른 값, 없으면 자동).
-     장부 연결: 필보드 장부(+ 투윙스 바우처 목록이 생기면 REPLY.vouchers)에서 이름·날짜가 맞는 예약을 골라 AI에 같이 준다. */
+     장부 연결: 필보드 장부 + 투윙스 바우처 목록(REPLY.vouchers — loadVouchers, 로그인 뒤 pb_vouchers)에서 이름·날짜가 맞는 예약을 골라 AI에 같이 준다. */
   var REPLY = { dest: null, busy: false, msg: "", res: null, vouchers: [] };
   try { REPLY.res = JSON.parse(sessionStorage.getItem("pb_reply_res") || "null"); REPLY.dest = sessionStorage.getItem("pb_reply_dest") || null; } catch (e) { }
   var DEST_NAME = { kakao: "카톡", ota: "에어비앤비·아고다" };
@@ -2498,7 +2509,7 @@
     }
     if (t.id === "sbLogout") {
       if (!confirm("로그아웃하면 이 기기에서 넷가·숙소 원가·계좌가 잠기고, 다시 로그인해야 견적을 낼 수 있습니다." + (state.bookings.length ? " (이 기기의 장부는 그대로 남습니다)" : "") + " 로그아웃할까요?")) return;
-      var tk = sess && sess.access_token; setSess(null); sync.msg = ""; store.set("pkey", null);
+      var tk = sess && sess.access_token; setSess(null); sync.msg = ""; store.set("pkey", null); REPLY.vouchers = []; VOU.at = 0;
       var bye = function () { if (PRIV.remote) location.reload(); else render(); };
       if (tk) fetch(CFG.url + "/auth/v1/logout", { method: "POST", headers: { apikey: CFG.key, Authorization: "Bearer " + tk } }).then(bye, bye); else bye(); return;
     }
