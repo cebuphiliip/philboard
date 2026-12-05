@@ -1464,10 +1464,40 @@
   /* AI 결과를 견적 칸에 넣는다(통합·견적 화면이 같이 쓴다). 서버 AI 함수(pb-parse)에는 공항 '인원' 칸이 없어서(P5 에서 새로 생김),
      AI 가 메모에 적은 '성인 2명 아이 1명'이나 같은 글의 숙소 인원으로 채운다 — 비면 P5 경고가 그대로 뜬다(감사 P7) */
   function paxFrom(t) { return (String(t || "").match(/(성인|어른|대인|아동|아이|소아|유아)\s*\d+\s*명?/g) || []).map(function (s) { return /명$/.test(s) ? s : s + "명"; }).join(" "); }
+  /* AI(pb-parse)에 보낼 업체 목록 — 견적 화면 [AI로 읽기]·통합 [AI로 읽기]·답장 [견적 담기]가 같이 쓴다.
+     렌트카(원장 261128-42 아이디어 → 261205-136): 서버 함수는 그대로 두고, 렌트카 칸 이름을 기존 칸(option·paxText)에 실어 보낸다.
+       option  = '들를 곳(순서대로 쉼표) | 도착 예정 시각 HH:MM' → rcStops·rcArrive,  paxText = '성인 N명 아동 N명' → rcAdults·rcKids
+       time = 출발 시각, pickup = 출발 장소, drop = 도착 장소, luggage = 짐. 요금 계산은 기존 렌트카 로직 그대로(읽기는 칸 채우기만) */
+  var RC_AI_OPT = "들를 곳과 도착 시각: '들를 곳1, 들를 곳2, … | 도착 예정 시각 HH:MM(24시간)' 한 줄. 들를 곳은 출발·도착 장소를 빼고 순서대로 쉼표로. 도착 시각은 출발 뒤 시각으로(낮 12시 출발에 '9시쯤'이면 21:00). 모르는 쪽은 비워 둔다(예: '시라오가든, 아얄라몰 | ')";
+  var RC_AI_HINT = "렌트카(차량+기사) 하루 일정이다. time = 출발 시각 HH:MM(24시간, '12시'면 12:00), pickup = 출발 장소, drop = 마지막 도착 장소, luggage = 캐리어(짐) 있으면 유·없으면 무·말이 없으면 빈 값. 장소 이름은 오타·줄임말이 분명할 때만 세부의 실제 이름으로 고친다(예: 아알라몰→아얄라몰, 파크물→파크몰, 시라오→시라오가든). places 목록에 같은 곳이 있으면 그 이름으로 적고(예: 솔타나→솔타나콘도텔), 글자가 비슷한 다른 곳으로 바꾸지 않는다(솔타나≠솔레아). 확실하지 않으면 글에 적힌 그대로 둔다. 인원은 paxText 에 '성인 N명 아동 N명'으로(아동 없으면 '성인 N명'), 글에 인원이 없으면 빈 값. items 는 빈 배열.";
+  function aiShopsIn() {
+    return state.cart.map(function (e) { var s = shopById(e.shopId);
+      if (s.rent) return { id: s.id, name: s.name, cat: s.cat, needStart: false, timeOptions: [], optionLabel: RC_AI_OPT, paxText: "인원(성인·아동)", hint: RC_AI_HINT, places: S.places || [], items: [] };
+      return { id: s.id, name: s.name, cat: s.cat, needStart: !!s.needStart, timeOptions: s.timeOptions || [], optionLabel: s.optionLabel || "", rounds: s.rounds ? s.rounds.map(function (g) { return { key: g[0], name: g[1] }; }) : undefined, paxText: s.paxText || "", items: s.items.map(function (it) { return { key: it.key, label: it.label }; }) }; });
+  }
+  function hhmm(m) { return m == null ? "" : ("0" + Math.floor(m / 60) % 24).slice(-2) + ":" + ("0" + m % 60).slice(-2); }
+  /* 렌트카 AI 결과 → 렌트카 칸. 돌려줌: 채운 칸 수 */
+  function applyRentParsed(e, x) {
+    var n = 0, set = function (k, v) { if (v) { e[k] = v; n++; } };
+    if (/^\d{4}-\d{2}-\d{2}$/.test(x.date || "")) set("date", x.date);
+    var dep = hm(x.time); set("time", hhmm(dep) || "");
+    set("pickup", String(x.pickup || "").trim()); set("drop", String(x.drop || "").trim());
+    if (x.luggage === "유") set("luggage", "있음"); else if (x.luggage === "무") set("luggage", "없음");
+    var op = String(x.option || ""), bar = op.indexOf("|"), stops = (bar < 0 ? op : op.slice(0, bar)).trim(), at = bar < 0 ? "" : op.slice(bar + 1).trim();
+    set("rcStops", stops.replace(/\s*[,，、]\s*/g, ", ").replace(/,\s*$/, ""));
+    var arr = hm(at); if (arr != null && dep != null && arr <= dep && arr < 720 && !/오전|새벽|am/i.test(at)) arr += 720; // '9시쯤'이 출발(12시)보다 이르면 저녁 9시
+    set("rcArrive", hhmm(arr));
+    var px = String(x.paxText || "") + " " + (x.paxText ? "" : paxFrom(x.note)), ad = /(?:성인|어른|대인)\s*(\d+)/.exec(px), kd = /(?:아동|아이|소아|유아|어린이)\s*(\d+)/.exec(px), tot = !ad && /(\d+)\s*(?:명|인)/.exec(px);
+    if (ad || tot) { set("rcAdults", +(ad || tot)[1] + "명"); e.rcKids = (kd ? +kd[1] : 0) + "명"; }
+    var nt = [String(x.note || "").trim(), x.ages ? "아동 만 " + x.ages + "세" : ""].filter(Boolean).join(". ");
+    if (nt && (e.note || "").indexOf(nt) < 0) { e.note = (e.note ? e.note + ". " : "") + nt; n++; }
+    return n;
+  }
   function applyShopsParsed(r, stayRes) {
     var n = 0;
     (r.entries || []).forEach(function (x) {
       var e = state.cart.filter(function (c) { return c.shopId === x.shopId; })[0]; if (!e) return; var shop = shopById(e.shopId);
+      if (shop.rent) { n += applyRentParsed(e, x); return; } // 렌트카는 전용 칸으로(원장 261205-136)
       ["date", "time", "start", "ages", "pickup", "drop", "luggage", "option", "roster", "note", "sitter", "sitterN", "paxText"].forEach(function (k) { if (x[k] && (k !== "date" || /^\d{4}-\d{2}-\d{2}$/.test(x[k]))) { e[k] = x[k]; n++; } });
       (x.items || []).forEach(function (it) { if (it.qty > 0 && shop.items.some(function (s2) { return s2.key === it.key; })) { e.q[it.key] = it.qty; n++; } });
       if (shop.rounds && Array.isArray(x.rounds) && x.rounds.length) { // 골프 라운드(AI 함수가 라운드마다 돌려줌 — 원장 261125-70)
@@ -1675,7 +1705,7 @@
     if (e.rcTrip && tops.indexOf(e.rcTrip) < 0) tops.push(e.rcTrip); // 업체를 바꿔 그 업체에 없는 코스·편도가 남았으면 보이게 두고 빨간 경고로 알린다
     var cmp = rcCompareText(rcCompare(s, e), e); // 업체별 넷가 비교(원장 261129-59) — 넷가가 열렸고 업체가 둘 이상일 때만, 이 카드(사장님 화면)에만
     return '<div class="card" data-key="cart_' + s.id + '" style="margin-top:10px"><div class="row"><div class="grow"><div class="cat">' + s.cat + "</div><h2>" + esc(s.name) + '</h2></div><button class="btn sm danger" data-cart="' + s.id + '">빼기</button></div>' +
-      '<p class="note">★ 견적 필수: 날짜·차종·인원·출발 시각 + 도착 예정 시각(또는 이용 시간). 정해진 일정을 넣으면 ①~④ 글이 만들어집니다.</p>' +
+      '<p class="note">★ 견적 필수: 날짜·차종·인원·출발 시각 + 도착 예정 시각(또는 이용 시간). 정해진 일정을 넣으면 ①~④ 글이 만들어집니다. 손님 카톡은 아래 [손님이 채워 보낸 내용 붙여넣기]에 넣고 <b>[AI로 읽기]</b>를 누르면 날짜·출발 시각·장소·들를 곳·도착 시각·인원·짐이 채워집니다(차종은 직접 고르세요).</p>' +
       '<div class="grid2">' + field(e, i, "rcPay", "업체 결제 방식 ★", "", RC_PAY) + field(e, i, "date", "이용 날짜 ★", "date") +
       (vs.length > 1 ? field(e, i, "rcVendor", "렌트카 업체(넷가 기준 — 안 고르면 " + ((vs.filter(function (v) { return v.id === (s.rentNet || {}).use; })[0] || vs[0]).name) + ")", "", vs.map(function (v) { return v.name; })) : "<div></div>") + // 업체가 둘 이상일 때만 — 업체를 먼저 고르면 요금 종류에 그 업체 왕복 코스만 나온다(원장 261129-45·50)
       field(e, i, "rcTrip", "요금 종류 (시내 시간제 / 시외 왕복 / 편도)", "", tops) +
@@ -2153,7 +2183,7 @@
       var mentioned = D.shops.filter(function (sh) { return utx.indexOf(sh.name.replace(/[(（].*$/, "").trim()) >= 0 || (extraIds || []).indexOf(sh.id) >= 0; });
       var addedN = [], fullN = [];
       mentioned.forEach(function (sh) { if (ensureInCart(sh.id)) addedN.push(sh.name); else fullN.push(sh.name); });
-      var shopsIn2 = state.cart.map(function (e) { var s = shopById(e.shopId); return { id: s.id, name: s.name, cat: s.cat, needStart: !!s.needStart, timeOptions: s.timeOptions || [], optionLabel: s.optionLabel || "", rounds: s.rounds ? s.rounds.map(function (g) { return { key: g[0], name: g[1] }; }) : undefined, paxText: s.paxText || "", items: s.items.map(function (it) { return { key: it.key, label: it.label }; }) }; });
+      var shopsIn2 = aiShopsIn();
       var call = function (body) { return api("/functions/v1/pb-parse", { method: "POST", auth: true, timeout: 90000, body: body }); };
       return fresh().then(function () { return Promise.all([call({ text: utx, mode: "stay", today: today() }), shopsIn2.length ? call({ text: utx, shops: shopsIn2, today: today() }) : Promise.resolve(null)]); }).then(function (js) {
         var sj = js[0], hj = js[1], sres = sj && sj.result; if (!sres) throw new Error((sj && sj.error) || "결과가 비어 있습니다.");
@@ -2443,7 +2473,7 @@
       if (!txt.trim()) return am("손님 글을 먼저 붙여넣어 주세요.");
       if (!sb || !sess) return am("AI로 읽기는 로그인한 뒤에 쓸 수 있습니다. [장부] 화면에서 로그인해 주세요.");
       am("AI가 읽는 중… (10~40초)");
-      var shopsIn = state.cart.map(function (e) { var s = shopById(e.shopId); return { id: s.id, name: s.name, cat: s.cat, needStart: !!s.needStart, timeOptions: s.timeOptions || [], optionLabel: s.optionLabel || "", rounds: s.rounds ? s.rounds.map(function (g) { return { key: g[0], name: g[1] }; }) : undefined, paxText: s.paxText || "", items: s.items.map(function (it) { return { key: it.key, label: it.label }; }) }; });
+      var shopsIn = aiShopsIn();
       fresh().then(function () { return api("/functions/v1/pb-parse", { method: "POST", auth: true, timeout: 90000, body: { text: txt, shops: shopsIn, today: today() } }); }).then(function (j) {
         var r = j && j.result, n = 0; if (!r) throw new Error((j && j.error) || "결과가 비어 있습니다.");
         if (r.name) { state.cust.name = r.name; n++; } if (r.contact) { state.cust.contact = r.contact; n++; }
@@ -2563,6 +2593,6 @@
   var dl = document.createElement("datalist"); dl.id = "places"; dl.innerHTML = (S.places || []).map(function (p) { return '<option value="' + esc(p) + '">'; }).join(""); document.body.appendChild(dl);
   var verEl = $("#ver"); if (verEl) verEl.textContent = "필보드 버전 " + (window.PB_BUILD === "dev" ? "개발용(이 PC)" : window.PB_BUILD) + " · 요금 자료 " + D.version;
   fxFetch();
-  window.PB = { Calc: Calc, Text: Text, Stay: Stay, state: state, rcCompare: rcCompare, parsePaste: parsePaste, parseStayPaste: parseStayPaste, PRIV: PRIV, loadPrivate: loadPrivate, sync: sync, doSync: doSync, mergeRec: mergeRec, guessDest: guessDest, ledgerCands: ledgerCands };
+  window.PB = { Calc: Calc, Text: Text, Stay: Stay, state: state, rcCompare: rcCompare, parsePaste: parsePaste, parseStayPaste: parseStayPaste, PRIV: PRIV, loadPrivate: loadPrivate, sync: sync, doSync: doSync, mergeRec: mergeRec, guessDest: guessDest, ledgerCands: ledgerCands, ensureInCart: ensureInCart };
   if (!PRIV.ok && (store.get("pkey", null) || (sb && sess))) { PRIV.loading = true; render(); loadPrivate(); } else render();
 })();
