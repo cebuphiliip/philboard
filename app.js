@@ -99,6 +99,7 @@
 
   /* ---------- 계산 ---------- */
   var MEMBER_RATE = 0.3; // 카페 회원 혜택 예약금 할인율(원장 261120-108·261125-72)
+  var MAX_CART = 5; // 견적에 한 번에 담는 업체 수(12-05 사장님: 3곳 → 5곳, index.html 의 '/5' 와 같이)
   var MEMBER_CAP = 20000; // 12-05 재설계(원장 261205-55): 팀당 할인 상한 2만원 — 견적 한 건(한 팀)의 회원 할인 합계
   var Calc = {
     entry: function (e) {
@@ -1436,7 +1437,9 @@
     D.shops.forEach(function (sh) { var nb = sh.name.replace(/[(（].*$/, "").replace(/ /g, ""); if (!best && (txt.indexOf(sh.name) >= 0 || (hd.length >= 2 && (nb.indexOf(hd) >= 0 || hd.indexOf(nb) >= 0)))) best = sh; });
     return best;
   }
-  function ensureInCart(id) { if (inCart(id)) return true; if (state.cart.length >= 3) return false; state.cart.push(newEntry(id)); return true; }
+  /* 카페 회원을 켠 견적에 두 번째 업체부터 더하면, 대상 업체는 '추가 예약'을 자동 체크(12-05) — 처음 상담 때 고른 업체면 칸에서 체크를 풀면 된다 */
+  function memberAddOn(e) { if (state.cust && state.cust.member && state.cart.length && (shopById(e.shopId) || {}).memberPerk) e.addOn = true; return e; }
+  function ensureInCart(id) { if (inCart(id)) return true; if (state.cart.length >= MAX_CART) return false; state.cart.push(memberAddOn(newEntry(id))); return true; }
   function syncCust() {
     var n = state.stay.cust.name || state.cust.name, c = state.stay.cust.contact || state.cust.contact;
     state.stay.cust.name = state.cust.name = n || ""; state.stay.cust.contact = state.cust.contact = c || "";
@@ -1447,7 +1450,7 @@
       var hm = /^\s*■\s*(.+)$/.exec(line);
       if (hm) {
         var sh = shopByHead(hm[1]);
-        if (sh) { mode = "shop"; if (ensureInCart(sh.id)) { if (added.indexOf(sh.name) < 0) added.push(sh.name); shopL.push(line); } else notes.push("업체 '" + sh.name + "'는 3곳이 넘어 담지 못했습니다"); return; }
+        if (sh) { mode = "shop"; if (ensureInCart(sh.id)) { if (added.indexOf(sh.name) < 0) added.push(sh.name); shopL.push(line); } else notes.push("업체 '" + sh.name + "'는 " + MAX_CART + "곳이 넘어 담지 못했습니다"); return; }
         mode = STAY_KEY.test(hm[1]) ? "stay" : "other"; if (mode === "other") notes.push("'" + hm[1].trim() + "' 구역은 어느 업체인지 못 찾았습니다"); return;
       }
       if (mode === "stay") stayL.push(line); else if (mode === "shop") shopL.push(line); else if (mode === "pre") { var kv = /^([^:：]+)[:：]/.exec(line), kk = kv ? kv[1] : ""; if (/성함|대표자|예약자|카카오|카톡|연락처|전화|휴대폰/.test(kk) && !/영문/.test(kk)) { stayL.push(line); shopL.push(line); } else if (STAY_KEY.test(kk) || /인원|아동|나이|객실|요청|박수|체크아웃/.test(kk)) stayL.push(line); else shopL.push(line); }
@@ -1552,8 +1555,8 @@
   function inCart(id) { return state.cart.some(function (e) { return e.shopId === id; }); }
   function toggleCart(id) {
     if (inCart(id)) state.cart = state.cart.filter(function (e) { return e.shopId !== id; });
-    else if (state.cart.length >= 3) return toast("한 번에 3곳까지 담을 수 있습니다");
-    else state.cart.push(newEntry(id));
+    else if (state.cart.length >= MAX_CART) return toast("한 번에 " + MAX_CART + "곳까지 담을 수 있습니다");
+    else state.cart.push(memberAddOn(newEntry(id)));
     save(); render();
   }
   function minPrice(shop) { if (shop.minLabel) return shop.minLabel; var it = shop.items.filter(function (x) { return x.sp; })[0]; return it ? priceStr(it.sp).replace("예약금 ", "").replace(/현장결제 /g, "") + "~" : "상담 안내"; }
@@ -1593,7 +1596,7 @@
     var shops = D.shops.filter(function (s) { return (state.cat === "전체" || s.cat === state.cat) && (!q || (s.name + s.cat + s.tagline + " " + s.items.map(function (it) { return it.label; }).join(" ")).toLowerCase().replace(/\s+/g, "").indexOf(qn) >= 0); })
       .sort(function (a, b) { return a.name.localeCompare(b.name, "ko"); });
     return '<input class="search" id="q" placeholder="업체명·상품 검색 (예: 호핑, 라움)" value="' + esc(state.q) + '">' + chips(["전체"].concat(D.categories), state.cat, "cat") +
-      '<p class="note" style="margin:6px 2px 0">업체 ' + shops.length + "곳 · [담기]를 누르면 견적에 들어갑니다(한 번에 3곳까지).</p>" + (state.cat === "마사지" ? massageTable() : "") +
+      '<p class="note" style="margin:6px 2px 0">업체 ' + shops.length + "곳 · [담기]를 누르면 견적에 들어갑니다(한 번에 " + MAX_CART + "곳까지).</p>" + (state.cat === "마사지" ? massageTable() : "") +
       '<div class="list">' + (shops.length ? shops.map(function (s) {
         return '<div class="row"><button class="shop grow" data-shop="' + s.id + '"><div class="grow" style="min-width:0"><div class="cat">' + s.cat + '</div><div class="nm">' + esc(s.name) + '</div><div class="tg">' + esc(s.tagline) + '</div></div><div class="pr">' + esc(minPrice(s)) + "</div></button>" +
           '<button class="btn sm ' + (inCart(s.id) ? "gold" : "ghost") + '" data-cart="' + s.id + '">' + (inCart(s.id) ? "담김 ✓" : "담기") + "</button></div>";
@@ -1707,11 +1710,11 @@
   function viewQuote() {
     if (!PRIV.ok) return "<h1>견적·예약 작성</h1>" + lockCard();
     var gch = false; state.cart.forEach(function (e) { if (golfNorm(e)) gch = true; }); if (gch) save(); // 골프 옛 기록·새로 담은 골프 → 라운드 줄로(원장 261125-70)
-    if (!state.cart.length) return '<div class="empty"><p>견적에 담긴 업체가 없습니다.</p><p class="note">업체 목록에서 [담기]를 누르면 여기에 들어옵니다. 한 번에 3곳까지 함께 견적을 낼 수 있습니다.</p><button class="btn gold" data-view="home">업체 고르기</button></div>';
+    if (!state.cart.length) return '<div class="empty"><p>견적에 담긴 업체가 없습니다.</p><p class="note">업체 목록에서 [담기]를 누르면 여기에 들어옵니다. 한 번에 ' + MAX_CART + '곳까지 함께 견적을 낼 수 있습니다.</p><button class="btn gold" data-view="home">업체 고르기</button></div>';
     var c = Calc.cart(), nums = []; for (var n = 0; n <= 20; n++) nums.push(n);
     var h = '<h1>견적·예약 작성</h1><div class="card"><h2>손님 정보</h2><div class="grid2"><div><label>대표자 성함</label><input data-c="name" value="' + esc(state.cust.name) + '"></div>' + (state.cust.useContact || state.cust.contact || state.cart.some(function (e) { return needsContact(shopById(e.shopId)); }) ? '<div><label>카카오톡 ID 또는 연락처</label><input data-c="contact" value="' + esc(state.cust.contact) + '"></div>' : "") + '</div>' +
       '<label class="chk"><input type="checkbox" id="useContact"' + (state.cust.useContact ? " checked" : "") + '> 카카오톡 ID·연락처 칸 쓰기(업체가 손님께 직접 연락하는 곳 등 필요할 때만)</label>' +
-      '<label class="chk"><input type="checkbox" id="isMember"' + (state.cust.member ? " checked" : "") + '><span><b>카페 회원 혜택 적용</b><br><small style="font-weight:400">조건: 가입인사 1 + 댓글 2 · 입금 전 닉네임 확인<br>할인: 처음 상담 뒤에 더한 업체만 예약금 30%(팀당 최대 2만원) — 업체 칸의 [추가 예약]에 체크</small></span></label>' + // 원장 261205-55 · 12-05 문구 정리
+      '<label class="chk"><input type="checkbox" id="isMember"' + (state.cust.member ? " checked" : "") + '><span><b>카페 회원 혜택 적용</b><br><small style="font-weight:400">조건: 가입인사 1 + 댓글 2 · 입금 전 닉네임 확인<br>할인: 처음 상담 뒤에 더한 업체만 예약금 30%(팀당 최대 2만원) — 두 번째 업체부터 [추가 예약]이 자동 체크됩니다(처음 상담 때 고른 업체면 풀어 주세요)</small></span></label>' + // 원장 261205-55 · 12-05 문구 정리
       (state.cust.member ? '<div data-key="nickrow" style="margin-top:6px"><label>카페 닉네임</label><input data-c="nick" value="' + esc(state.cust.nick || "") + '" placeholder="입금 전에 받은 닉네임"></div>' : "") +
       '<details style="margin-top:10px"><summary class="note">손님이 채워 보낸 내용 붙여넣기</summary><textarea id="paste" placeholder="손님이 보낸 글을 그대로 붙여넣고 [내용 읽기]를 누르세요"></textarea><div class="row" style="margin-top:6px;flex-wrap:wrap"><button class="btn sm" id="doParse">내용 읽기</button><button class="btn sm gold" id="doAi">AI로 읽기(자유롭게 쓴 글)</button></div><p class="note" id="aiMsg" style="margin:6px 0 0">[내용 읽기]는 양식대로 채운 글을 바로 읽습니다(무료). [AI로 읽기]는 양식 없이 쓴 글도 읽지만 로그인이 필요하고 건당 소액의 AI 사용료가 듭니다.</p></details></div>';
     state.cart.forEach(function (e, i) {
@@ -1719,6 +1722,7 @@
       if (s.rent) { h += rentCard(s, e, i, r); return; } // 렌트카 전용 칸(원장 261128-28)
       h += '<div class="card" data-key="cart_' + s.id + '" style="margin-top:10px"><div class="row"><div class="grow"><div class="cat">' + s.cat + "</div><h2>" + esc(s.name) + '</h2></div><button class="btn sm danger" data-cart="' + s.id + '">빼기</button></div>' +
         '<p class="note">★ 견적 필수: 날짜·인원' + (mas ? "·코스" : "") + ". 나머지는 예약 확정 때 채워도 됩니다.</p>" +
+        (state.cust.member && s.memberPerk ? '<label class="chk" data-key="addon_' + s.id + '"><input type="checkbox" data-addon="' + i + '"' + (e.addOn ? " checked" : "") + '><span>추가 예약 (처음 상담 뒤에 더한 업체 → 카페 회원 할인)</span></label>' : "") +
         (isRounds(s, e) ? roundsBox(s, e, i, r) :
         '<div class="grid2">' + field(e, i, "date", "이용 날짜 ★", "date") + (mas ? (s.needStart ? field(e, i, "start", "마사지 시작 시간") : "") : pt ? "" : (s.timeOptions ? field(e, i, "time", "선택", "", s.timeOptions) : field(e, i, "time", "시간(필요 시)"))) + "</div>" +
         '<div style="margin:10px 0">' + menuPick(s, e, i) + (s.items.length > 5 ? s.items.filter(function (it) { return e.q[it.key] > 0; }) : s.items).map(function (it) {
@@ -1727,7 +1731,6 @@
         (s.sitter ? '<div class="grid2" style="margin-bottom:10px">' + field(e, i, "sitter", "보모 추가(아이 돌봄, 현장결제)", "", sitterOpts(s)) + field(e, i, "sitterN", "보모 인원", "", ["1명", "2명", "3명"]) + "</div>" : "") +
         '<div class="grid2">' + (noAge ? "" : field(e, i, "ages", "아동 만 나이")) + (s.pickupCheck ? field(e, i, "pickInc", "픽업·드랍(한국분 가능할 때만)", "", ["포함", "불포함"]) : "") + (noPick(s, e) ? "" : field(e, i, "pickup", "픽업 장소") + (pt ? field(e, i, "time", "픽업 시간") : "") + field(e, i, "drop", "드랍 장소") + field(e, i, "luggage", "짐 보관", "", ["유", "무"])) + (s.optionLabel ? field(e, i, "option", s.optionLabel) : "") + (s.paxText ? field(e, i, "paxText", s.paxText) : "") + "</div>" +
         (s.form === "clubcebu" || s.form === "lokal" ? '<div style="margin-top:10px"><label>예약자 전원 영문이름·생년월일' + (s.form === "clubcebu" ? "·성별" : "") + '</label><textarea data-e="' + i + '" data-k="roster" style="min-height:70px">' + esc(e.roster) + "</textarea></div>" : "") +
-        (state.cust.member && s.memberPerk ? '<label class="chk" data-key="addon_' + s.id + '"><input type="checkbox" data-addon="' + i + '"' + (e.addOn ? " checked" : "") + '><span>추가 예약 (처음 상담 뒤에 더한 업체 → 카페 회원 할인)</span></label>' : "") +
         '<div style="margin-top:10px"><label>특이사항(직접 입력)</label><textarea data-e="' + i + '" data-k="note" style="min-height:60px">' + esc(e.note) + "</textarea></div>" +
         (needsContact(s) && !state.cust.contact ? '<p class="warn">이 업체는 손님 카카오톡 ID 또는 한국 연락처가 꼭 필요합니다.</p>' : "") +
         '<div data-key="rules_' + s.id + '">' + (r.warns || []).map(function (w) { return '<p class="warn' + (w.hard ? " big" : "") + '">' + (w.hard ? "🚨 " : "⚠ ") + esc(w.t) + "</p>"; }).join("") +
@@ -1737,7 +1740,7 @@
     });
     if (c.pre) h += '<div class="card" data-key="fxcard" style="margin-top:10px">' + fxInput() + "</div>";
     if (c.rows.some(function (r) { return r.shop.prepayOnsite || r.allPrepay; })) h += '<div class="card" data-key="ratecard" style="margin-top:10px"><label>페소 → 원 환산(클럽세부·렌트카 왕복 등 페소 요금 사전결제용, 1페소당 원)</label><input id="rate" type="number" step="0.1" value="' + state.rate + '"></div>';
-    h += '<div class="total" style="margin-top:12px"><small>손님이 지금 입금할 금액</small><div class="big">' + ([c.payNow ? won(c.payNow) : "", c.pre ? usd(c.pre) : ""].filter(Boolean).join(" + ") || "0원") + "</div>" + (c.pre ? "<small>달러분 원화 " + won(fxKrw(c.pre)) + fxNote() + "</small>" : "") + "<small>현장결제 합계 " + (onsiteStr({ on: c.on, usd: c.usd }) || "없음") + "</small>" + (state.cust.member ? "<small>카페 회원 할인 " + (c.member ? won(c.member) + " 적용(추가 예약만 예약금 30%, 천 원 단위 버림" + (c.rows.some(function (r) { return r.memberCut; }) ? ", 팀당 상한 2만원에 걸려 줄임" : "") + ")" : "— 적용된 줄이 없습니다(대상 업체 칸의 '추가 예약'을 체크해야 하고, 숙소·골드·엘스파·오션·오아시스·골프·공항픽업 등은 제외)") + "</small>" : "") + '</div>' +
+    h += '<div class="total" style="margin-top:12px"><small>손님이 지금 입금할 금액</small><div class="big">' + ([c.payNow ? won(c.payNow) : "", c.pre ? usd(c.pre) : ""].filter(Boolean).join(" + ") || "0원") + "</div>" + (c.pre ? "<small>달러분 원화 " + won(fxKrw(c.pre)) + fxNote() + "</small>" : "") + "<small>현장결제 합계 " + (onsiteStr({ on: c.on, usd: c.usd }) || "없음") + "</small>" + (state.cust.member ? "<small>카페 회원 할인 " + (c.member ? won(c.member) + " 적용(추가 예약만 예약금 30%, 천 원 단위 버림" + (c.rows.some(function (r) { return r.memberCut; }) ? ", 팀당 상한 2만원에 걸려 줄임" : "") + ")" : "0원 — 처음 상담 때 고른 업체는 할인이 없습니다. 나중에 더한 업체면 그 업체 칸 맨 위 [추가 예약]을 체크하세요(숙소·골드·엘스파·오션·오아시스·비원·골프·공항픽업 등은 대상 아님)") + "</small>" : "") + '</div>' +
       '<div class="profit" style="margin-top:8px">예상 수익: ' + profitStr(c.profitKrw, c.profitPhp, c.profitUsd) + (c.unknown.length ? " · 수익 미계산: " + esc(c.unknown.join(", ")) : "") + " (손님·업체용 글에는 나가지 않습니다)</div>" + southBox(c);
     var tabs = [["ask", "① 문의 답변"], ["quote", "② 견적·입금 안내"], ["done", "③ 입금 확인·완료"], ["vendor", "④ 업체 전달폼"]];
     h += '<div class="card" data-key="outcard" style="margin-top:12px"><div class="tabs">' + tabs.map(function (t) { return '<button data-tab="' + t[0] + '" class="' + (state.tab === t[0] ? "on" : "") + '">' + t[1] + "</button>"; }).join("") + "</div>";
@@ -2469,7 +2472,7 @@
     if (d.k || d.c) return refreshQuote();
     if (t.id === "rate") { state.rate = +t.value || S.pesoRate; return refreshQuote(); }
     if (t.id === "fx") { state.fx = +t.value || S.usdRate; state.fxInfo.manual = true; save(); return render(); }
-    if (t.id === "isMember") { state.cust.member = t.checked; if (!t.checked) state.cust.nick = ""; return refreshQuote(); } // 카페 회원 혜택 스위치(원장 261125-72)
+    if (t.id === "isMember") { state.cust.member = t.checked; if (!t.checked) state.cust.nick = ""; else state.cart.forEach(function (e, j) { if (j > 0 && (shopById(e.shopId) || {}).memberPerk) e.addOn = true; }); return render(); } // 카페 회원 혜택 스위치(원장 261125-72) — 켜면 두 번째 업체부터 대상 업체의 '추가 예약'을 자동 체크(12-05 사장님: 눌렀는데 할인 안 됨)
     if (d.addon != null && state.cart[+d.addon]) { state.cart[+d.addon].addOn = t.checked; return refreshQuote(); } // 업체 줄 '추가 예약' 체크(원장 261205-55)
     if (t.id === "useContact") { state.cust.useContact = t.checked; if (!t.checked) state.cust.contact = ""; return refreshQuote(); }
     if (t.id === "hotelSel") { loadHotel(t.value); save(); return render(); }
