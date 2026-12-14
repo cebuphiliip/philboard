@@ -15,7 +15,7 @@
 <title>필보드</title>
 <script>
 /* 파일을 부를 때마다 번호를 붙여, 브라우저가 옛 파일을 다시 쓰지 않게 한다. 배포할 때 deploy.sh 가 "dev" 를 배포 번호로 바꾼다 */
-var PB_BUILD = "1214-2120", PB_V = PB_BUILD === "dev" ? Date.now() : PB_BUILD;
+var PB_BUILD = "1214-2301", PB_V = PB_BUILD === "dev" ? Date.now() : PB_BUILD;
 document.write('<link rel="stylesheet" href="style.css?v=' + PB_V + '">');
 </script>
 </head>
@@ -31,6 +31,7 @@ document.write('<link rel="stylesheet" href="style.css?v=' + PB_V + '">');
     <button data-view="lib">자료</button>
     <button data-view="ledger">장부</button>
     <button data-view="reply">답장</button>
+    <button data-view="njob">N잡현황</button>
   </nav>
 </header>
 <main id="app"></main>
@@ -40,7 +41,7 @@ document.write('<link rel="stylesheet" href="style.css?v=' + PB_V + '">');
 /* 앱으로 설치 안내(공용 install.js — 크롬 설치 창 띠·아이폰 홈 화면 안내·카톡 안 브라우저 안내, 원장 261120-01) */
 window.PHIL_INSTALL = { key: "philboard", name: "필보드", icon: "icon-192.png", color: "#14213D", who: "owner" };
 /* 이 PC 개발용(dev)은 원본 자료를 그대로 읽고, 공개 주소는 손님가만 든 shops.js 를 읽는다 — 넷가·원가·계좌는 로그인 뒤 data/private.enc 로 연다(tools/split_private.js) */
-(PB_BUILD === "dev" ? ["config.js", "data/shops.js", "data/hotels.js", "data/philco.js", "app.js", "guests.js", "install.js"] : ["config.js", "data/shops.js", "app.js", "guests.js", "install.js"]).forEach(function (f) { document.write('<script src="' + f + '?v=' + PB_V + '"><\/script>'); });
+(PB_BUILD === "dev" ? ["config.js", "data/shops.js", "data/hotels.js", "data/philco.js", "app.js", "guests.js", "njob.js", "install.js"] : ["config.js", "data/shops.js", "app.js", "guests.js", "njob.js", "install.js"]).forEach(function (f) { document.write('<script src="' + f + '?v=' + PB_V + '"><\/script>'); });
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js");
 </script>
 </body>

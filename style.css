@@ -93,3 +93,7 @@ a.note{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .warn.big{background:#FBEDEA;border:1.5px solid #EBCFC9;border-radius:10px;padding:10px 12px;font-size:14px}
 .chk{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:13px;font-weight:600;color:var(--mute)}
 .chk input{width:18px;height:18px;flex:none}
+/* 12-14 N잡현황 탭 추가로 메뉴 9개 — 한 줄을 넘치면 두 줄로(원장 261214-106). 넓은 화면은 넘칠 때만 줄바꿈, 폰(560px 이하)은 5칸씩 두 줄 */
+.top nav{flex-wrap:wrap;justify-content:flex-end;overflow:visible}
+@media (max-width:560px){.top{align-items:center}.top nav{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));flex:1;min-width:0;gap:2px}.top nav button{min-width:0;min-height:40px;padding:6px 2px;font-size:13px;letter-spacing:-.3px;overflow:hidden;text-overflow:ellipsis}}
+@media (max-width:400px){.top nav button{font-size:12.5px;min-width:0}}
