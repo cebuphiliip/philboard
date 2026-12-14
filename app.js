@@ -1002,7 +1002,8 @@
       function overNote(hi) { var o = agesKnown && hi != null ? ages.filter(function (a) { return a > hi; }) : []; return o.length ? " ※ 만 " + o.join("·") + "세 아동은 성인 요금으로 계산했습니다" : ""; }
       if (h && dates.length) {
         h.gala.forEach(function (g) {
-          var hit = g.to ? dates.filter(function (dt) { return dt >= g.date && dt <= g.to; })[0] : dates.filter(function (dt) { return dt.slice(5) === g.date.slice(5); })[0];
+          // 월-일로 맞추되, 같은 월-일 갈라가 연도별로 여럿이면(예 2026-12-31·2027-12-31) 투숙 날짜와 연도까지 같은 것만 쓴다 — 12-14 중복 합산 사고
+          var hit = g.to ? dates.filter(function (dt) { return dt >= g.date && dt <= g.to; })[0] : dates.filter(function (dt) { return dt.slice(5) === g.date.slice(5) && (dt === g.date || !h.gala.some(function (o) { return o !== g && !o.to && o.date === dt; })); })[0];
           if (!hit) return;
           var ga = [0, 17], gn = [];
           (ST.galaAge || []).forEach(function (x) { if (h.name.indexOf(x.match) >= 0) ga = [x.lo, x.hi]; });
