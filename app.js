@@ -2496,7 +2496,7 @@
       "</div>";
     return h;
   }
-  var VIEWS = { philco: viewPhilco, paste: viewPaste, shop: viewShop, quote: viewQuote, ledger: viewLedger, stay: viewStay, lib: viewLib, home: viewHome, reply: viewReply };
+  var VIEWS = { philco: viewPhilco, paste: viewPaste, shop: viewShop, quote: viewQuote, ledger: viewLedger, stay: viewStay, lib: viewLib, home: viewHome, reply: viewReply, guest: function () { return window.PBG ? window.PBG.view() : '<div class="empty">예약현황을 불러오는 중…</div>'; } }; // 예약현황(손님 현황판)은 guests.js 가 그린다(12-14, 원장 261214-76~79)
   /* 붙여넣은 손님 글은 화면을 다시 그려도 지워지지 않게 따로 간직한다(이 탭을 닫을 때까지) */
   var DRAFT_IDS = ["paste", "spaste", "upaste", "rmsg", "rnote"], DRAFT = {};
   function draftGet(id) { try { var v = sessionStorage.getItem("pb_draft_" + id); if (v != null) return v; } catch (e) { } return DRAFT[id] || ""; }
@@ -2821,7 +2821,8 @@
   var dl = document.createElement("datalist"); dl.id = "places"; dl.innerHTML = (S.places || []).map(function (p) { return '<option value="' + esc(p) + '">'; }).join(""); document.body.appendChild(dl);
   var verEl = $("#ver"); if (verEl) verEl.textContent = "필보드 버전 " + (window.PB_BUILD === "dev" ? "개발용(이 PC)" : window.PB_BUILD) + " · 요금 자료 " + D.version;
   fxFetch();
-  window.PB = { Calc: Calc, Text: Text, Stay: Stay, state: state, rcCompare: rcCompare, parsePaste: parsePaste, parseStayPaste: parseStayPaste, PRIV: PRIV, loadPrivate: loadPrivate, sync: sync, doSync: doSync, mergeRec: mergeRec, guessDest: guessDest, ledgerCands: ledgerCands, ensureInCart: ensureInCart, maskPII: maskPII, chatInfo: chatInfo, chatTail: chatTail, REPLY: REPLY };
+  window.PB = { Calc: Calc, Text: Text, Stay: Stay, state: state, rcCompare: rcCompare, parsePaste: parsePaste, parseStayPaste: parseStayPaste, PRIV: PRIV, loadPrivate: loadPrivate, sync: sync, doSync: doSync, mergeRec: mergeRec, guessDest: guessDest, ledgerCands: ledgerCands, ensureInCart: ensureInCart, maskPII: maskPII, chatInfo: chatInfo, chatTail: chatTail, REPLY: REPLY,
+    api: api, fresh: fresh, toast: toast, render: render, esc: esc, syncBox: syncBox, go: go }; // api~go = 예약현황(guests.js)이 쓰는 것
   if (!PRIV.ok && (store.get("pkey", null) || (sb && sess))) { PRIV.loading = true; render(); loadPrivate(); } else render();
   PB.shareDone = takeShare(); // 안드로이드 '공유하기'로 열렸으면 [답장] 첨부에 넣는다(로그인 확인 후)
 })();
