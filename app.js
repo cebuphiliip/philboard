@@ -795,6 +795,7 @@
       A("요청 사항", e.note);
       if (shop.form === "clubcebu" || shop.form === "lokal") A("예약자 전원 영문 이름·생년월일" + (shop.form === "clubcebu" ? "·성별" : ""), e.roster);
       if (shop.askNote) A(null, "", "\n" + shop.askNote, "", "ask");
+      if (shop.infoNote) A(null, "", "\n" + shop.infoNote, "", "ask"); // 문의 답변·견적 두 곳에 같이 나가는 안내(견적은 Text.quote 에서 ※ 줄로 — 원장 261215-46)
       return R;
     },
     /* 견적·입금 안내에 넣는 예약 내용 — 문의 답변 칸 가운데 채운 것만(원장 261127-97) */
@@ -815,7 +816,8 @@
         if (r.sitter) t += "· " + sitterStr(r.sitter) + " × (" + priceStr({ on: r.sitter.amt }) + ")\n";
         (r.extra || []).forEach(function (x) { t += "· " + x.label + (x.unit === "팀" ? ": " + priceStr(x.p) : " " + x.n + x.unit + " × (" + priceStr(x.p) + ")") + "\n"; });
         var nt = (r.notes || []).map(function (x) { return "  ※ " + x + "\n"; }).join("");
-        if (r.shop.payback) nt += "  ※ " + r.shop.payback + "\n"; // 세친구 페이백(원장 261116-59, 감사 PB-C-12)
+        if (r.shop.payback) nt += "  ※ " + r.shop.payback + "\n";
+        if (r.shop.infoNote) nt += r.shop.infoNote.split("\n").map(function (x) { return "  " + x + "\n"; }).join(""); // 어메이징쇼 티켓 구매·전달 안내(원장 261215-46) // 세친구 페이백(원장 261116-59, 감사 PB-C-12)
         if (r.noPrice) { t += "→ " + (r.shop.quoteNote || "요금은 업체에서 상품·인원에 맞춰 직접 안내해 드립니다.") + "\n" + nt; return; }
         if ((r.shop.allPrepay || r.allPrepay) && !r.sp.on && !r.sp.dep && !r.sp.pre && !r.sp.usd) t += "→ 사전결제 없음 — 이용 당일 식당에서 메뉴 보고 주문하시고 직접 결제해 주세요.\n"; // 비원 현장주문만(12-05)
         else if (r.shop.allPrepay || r.allPrepay) t += "→ 예약 시 전액 결제: " + won(r.payNow) + " (" + peso(r.sp.on) + " 원화 환산, 1페소 = " + state.rate + "원 기준)\n  ※ 환율에 따라 달라질 수 있어, 입금하실 때 정확한 금액을 다시 확인해 드립니다.\n";
