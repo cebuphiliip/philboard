@@ -17,7 +17,7 @@
     get: function (k, d) { try { var v = localStorage.getItem("pb_" + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
     set: function (k, v) { try { localStorage.setItem("pb_" + k, JSON.stringify(v)); } catch (e) { } }
   };
-  var stayDefault = { tab: "resort", cust: { name: "", contact: "" }, resort: { hotel: "", name: "", checkin: "", nights: 1, adults: 2, kids: 0, kidAges: "", ebn: 0, cur: "PHP", margin: "", picks: [], rows: [] }, villa: { idx: 0, checkin: "", nights: 1, profit: ST.villaProfit, adults: "", kids: "", ages: "", flight: "", lateReq: "", late: "", note: "" }, vtab: "ask", sol: { tier: "promo", key: "in", checkin: "", rooms: 1, nights: 1, addAdult: 0, addKid: 0, addBaby: 0, kidBed: 0, bfPax: 0, totalPax: "", flight: "", pax: "", ename: "", t1: "", t2: "", note: "", mIn: "", mDays: 30, mRooms: 1, mPax: 2 }, viv: { key: "in", checkin: "", outDate: "", rooms: 1, adults: 2, kids: 0, bed: "", flight: "", pax: "", ename: "", note: "" } };
+  var stayDefault = { tab: "resort", cust: { name: "", contact: "" }, resort: { hotel: "", name: "", checkin: "", nights: 1, adults: 2, kids: 0, kidAges: "", ebn: 0, cur: "PHP", margin: "", picks: [], rows: [] }, villa: { idx: 0, checkin: "", nights: 1, profit: ST.villaProfit, adults: "", kids: "", ages: "", flight: "", lateReq: "", late: "", note: "" }, vtab: "ask", sol: { tier: "promo", key: "in", checkin: "", rooms: 1, nights: 1, addAdult: 0, addKid: 0, addBaby: 0, kidBed: 0, kidBf: 0, bfPax: 0, totalPax: "", flight: "", pax: "", ename: "", t1: "", t2: "", note: "", mIn: "", mDays: 30, mRooms: 1, mPax: 2 }, viv: { key: "in", checkin: "", outDate: "", rooms: 1, adults: 2, kids: 0, bed: "", flight: "", pax: "", ename: "", note: "" } };
   var state = {
     view: "home", shopId: null, q: "", cat: "전체", tab: "ask", libOpen: {}, libQ: "",
     cart: store.get("cart", []), cust: store.get("cust", { name: "", contact: "" }),
@@ -1178,7 +1178,7 @@
     },
     sol: function () {
       var s = state.stay.sol, p = ST.soltana.filter(function (x) { return x.key === s.key; })[0] || ST.soltana[0], tier = ST.soltanaTiers.filter(function (x) { return x.key === s.tier; })[0] || ST.soltanaTiers[0], off = ST.soltanaTiers[0], A = ST.soltanaAdd;
-      var rooms = Math.max(1, +s.rooms || 1), nights = p.room ? Math.min(ST.soltanaMaxNights, Math.max(1, +s.nights || 1)) : 0, aA = +s.addAdult || 0, aK = +s.addKid || 0, aB = +s.addBaby || 0, kB = +s.kidBed || 0, bfPax = nights ? (+s.bfPax || 0) : 0;
+      var rooms = Math.max(1, +s.rooms || 1), nights = p.room ? Math.min(ST.soltanaMaxNights, Math.max(1, +s.nights || 1)) : 0, aA = +s.addAdult || 0, aK = +s.addKid || 0, aB = +s.addBaby || 0, kB = +s.kidBed || 0, kF = +s.kidBf || 0, bfPax = nights ? (+s.bfPax || 0) : 0;
       var hasIn = p.pack === "in" || p.pack === "inout", hasOut = p.pack === "out" || p.pack === "inout";
       var one = function (t) { return (p.pack ? t.price[p.pack] : 0) + nights * t.price.room; };
       var ex = []; // 추가 요금 줄: [설명, 금액]
@@ -1188,6 +1188,7 @@
       if (bfPax) ex.push(["룸온리 조식 추가 " + bfPax + "명 × " + usd(A.room.breakfast) + " × " + nights + "박", bfPax * A.room.breakfast * nights]);
       if (aA && hasOut) ex.push(["출국팩 성인 추가 " + aA + "명 × " + usd(A.out.adult) + " (엑스트라베드 포함)", aA * A.out.adult]);
       if (kB && hasIn) ex.push(["입국팩 아이 엑스트라베드 요청(만 6세 이하) " + kB + "개 × " + usd(A.in.kidBed), kB * A.in.kidBed]);
+      if (kF && hasIn) ex.push(["입국팩 아이 조식 요청(만 6세 이하) " + kF + "인분 × " + usd(A.in.kidBf), kF * A.in.kidBf]);
       if (kB && hasOut) ex.push(["출국팩 아이 엑스트라베드 요청 " + kB + "개 × " + usd(A.out.kidBed), kB * A.out.kidBed]);
       var extra = ex.reduce(function (a, x) { return a + x[1]; }, 0), total = +s.totalPax || 0, warn = [];
       if (total > rooms * ST.soltanaMaxPax) warn.push("객실당 최대 " + ST.soltanaMaxPax + "명까지입니다. 총 " + total + "명이면 객실이 " + Math.ceil(total / ST.soltanaMaxPax) + "개 이상 필요합니다.");
@@ -1196,6 +1197,8 @@
          추가 인원 요금은 지금처럼 인당. 필요한 엑베 = 추가 인원 2명당 1개 + 아이 엑베 요청 수, 이게 객실 수를 넘으면 잠금 */
       var lock = [], exP = aA + (hasIn ? aK : 0), needBeds = Math.ceil(exP / 2) + kB;
       if ((kB || aA) && needBeds > rooms) lock.push("엑스트라베드는 객실당 1개까지입니다(퀸사이즈 — 한 개에 성인 2명 또는 아동 2명까지). 지금 추가 인원 " + exP + "명" + (kB ? " + 아이 엑스트라베드 요청 " + kB + "개" : "") + "이면 엑스트라베드가 " + needBeds + "개 필요해 객실 수(" + rooms + "개)를 넘습니다 — 객실을 늘리거나 인원 구성을 바꿔 주세요.");
+      if (kF && !hasIn) warn.push("아이 조식 6달러는 입국팩에만 있습니다(룸온리 조식은 아래 '룸온리 조식 추가'로).");
+      if (kF > aB) warn.push("아이 조식 요청(" + kF + "인분)이 만 7세 미만 아동 수(" + aB + "명)보다 많습니다 — 인원을 확인해 주세요.");
       if (kB && !hasIn && !hasOut) warn.push("아이 엑스트라베드 10달러는 입국팩·출국팩에만 있습니다(룸온리만이면 고르지 않습니다).");
       if (nights >= 7 && ST.soltanaMonth) warn.push("룸온리 " + nights + "박이면 객실당 " + usd(nights * tier.price.room) + "(약 " + won(fxKrw(nights * tier.price.room)) + ")입니다 — 한달살기는 객실당 " + won(ST.soltanaMonth.krw) + "(30일 미만 기준, 첫날 공항 픽업·마지막 날 드랍·청소 포함). 아래 '한달살기 계산'으로 비교해 같이 안내해 보세요(아이디어 ③, 원장 261125-74).");
       var parts = []; if (p.pack) parts.push(ST.soltana.filter(function (x) { return x.key === p.pack; })[0].name + " " + usd(tier.price[p.pack])); if (nights) parts.push("룸온리 " + nights + "박 × " + usd(tier.price.room));
@@ -1819,6 +1822,7 @@
     else { checkin = s.checkin || ""; notes.push("출국팩 체크인 날짜를 넣어 주세요(솔타나 입국팩+출국팩은 날짜가 하나라 출국팩 날짜는 비워 두었습니다)."); }
     if (nights) notes.push("솔타나 룸온리 " + nights + "박은 비비안에 없어 빠졌습니다 — 그 밤들은 다른 숙소로 따로 안내하세요.");
     if (s.tier !== "official") notes.push("솔타나 '" + ((ST.soltanaTiers.filter(function (t) { return t.key === s.tier; })[0] || {}).name || s.tier) + "' 요금은 비비안에 없습니다 — 비비안은 객실당 " + usd(ST.vivien.price.in) + " 한 가지입니다.");
+    if (+s.kidBf) notes.push("솔타나 '아이 조식 따로 요청'은 비비안에 조식이 없어 옮기지 않았습니다.");
     if (+s.kidBed) notes.push("솔타나 '아이 엑스트라베드 따로 요청'은 비비안에 없는 항목이라 옮기지 않았습니다.");
     notes.push("인원은 솔타나 추가 인원 칸으로 계산했습니다(성인 " + adults + "명 = 객실당 2명" + (aA ? " + 추가 " + aA + "명" : "") + (tot ? ", 총 " + tot + "명에 맞춤" : "") + " / 만 11세 이하 아동 " + kids + "명) — 실제 손님 구성과 맞는지 한 번 확인하세요.");
     return { key: key, checkin: checkin, outDate: outDate, rooms: rooms, adults: adults, kids: kids, notes: notes, name: p.name };
@@ -1897,7 +1901,7 @@
         '<div class="scroll"><table><tr><th>요금</th>' + [["in", "입국팩"], ["out", "출국팩"], ["inout", "입국팩+출국팩"], ["room", "룸온리 1박"]].map(function (x) { return "<th>" + x[1] + "</th>"; }).join("") + "</tr>" + ST.soltanaTiers.map(function (t) { return "<tr><td>" + (t.key === sc.tier.key ? "<b>" + t.name + " ✓</b>" : t.name) + "</td>" + [["in", "입국팩"], ["out", "출국팩"], ["inout", "입국팩+출국팩"], ["room", "룸온리 1박"]].map(function (x) { return '<td class="' + (t.key === sc.tier.key && (x[0] === sc.p.pack || (x[0] === "room" && sc.p.room)) ? "sp" : "off") + '">' + t.price[x[0]] + "</td>"; }).join("") + "</tr>"; }).join("") + '</table></div><p class="note">단위: 달러, 객실당(룸온리는 1박당). 기준 인원 성인 2 + 아동 2.</p>' +
         '<div class="grid2">' + sSelect(["sol", "tier"], "적용 요금", ST.soltanaTiers.map(function (t) { return [t.key, t.name]; })) + sSelect(["sol", "key"], "투숙 타입", ST.soltana.map(function (x) { return [x.key, x.name]; })) +
         sInput(["sol", "checkin"], sc.hasIn ? "한국 출발 날짜(입국팩 날짜 — 세부 도착일 아님)" : "체크인 날짜", "date") + sSelect(["sol", "rooms"], "객실 수", [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(function (n) { return [n, n + "객실"]; })) + (sc.p.room ? sSelect(["sol", "nights"], "룸온리 박수", range(1, ST.soltanaMaxNights).map(function (n) { return [n[0], n[0] + "박"]; })) : "") + 
-        sSelect(["sol", "addAdult"], "성인 추가(입국팩 20·룸온리 1박 15·출국팩 20달러)", range(0, 10)) + sSelect(["sol", "addKid"], "아동 추가 만 7~11세(입국팩만 15달러, 그 외 무료)", range(0, 10)) + sSelect(["sol", "addBaby"], "만 7세 미만 아동(무료, 엑베·조식 미포함)", range(0, 10)) + sSelect(["sol", "kidBed"], "아이 엑스트라베드 따로 요청(입국팩 만 6세 이하·출국팩 아동, 팩마다 10달러)", range(0, 10)) +
+        sSelect(["sol", "addAdult"], "성인 추가(입국팩 20·룸온리 1박 15·출국팩 20달러)", range(0, 10)) + sSelect(["sol", "addKid"], "아동 추가 만 7~11세(입국팩만 15달러, 그 외 무료)", range(0, 10)) + sSelect(["sol", "addBaby"], "만 7세 미만 아동(무료, 엑베·조식 미포함)", range(0, 10)) + sSelect(["sol", "kidBed"], "아이 엑스트라베드 따로 요청(입국팩 만 6세 이하·출국팩 아동, 팩마다 10달러)", range(0, 10)) + sSelect(["sol", "kidBf"], "아이 조식 따로 요청(입국팩 만 6세 이하, 1인분 " + ST.soltanaAdd.in.kidBf + "달러)", range(0, 10)) +
         (sc.p.room ? sSelect(["sol", "bfPax"], "룸온리 조식 추가(1인 1박 " + ST.soltanaAdd.room.breakfast + "달러)", range(0, 10)) : "") + sInput(["sol", "totalPax"], "총 인원(객실당 최대 " + ST.soltanaMaxPax + "명 확인용)", "number", ' min="1"') +
         sInput(["sol", "flight"], "이용 항공편명") + sInput(["sol", "pax"], "각 방 인원 구성(아동 만 나이)") + sInput(["sol", "ename"], "대표자 영문 성함") + sc.p.times.map(function (label, i) { return sInput(["sol", i ? "t2" : "t1"], label); }).join("") + "</div>" +
         '<div style="margin-top:10px"><label>특이사항(추가로 적을 내용)</label><input data-s="sol.note" value="' + esc(s.note) + '"></div>' +
