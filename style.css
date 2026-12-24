@@ -95,5 +95,11 @@ a.note{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .chk input{width:18px;height:18px;flex:none}
 /* 12-14 N잡현황 탭 추가로 메뉴 9개 — 한 줄을 넘치면 두 줄로(원장 261214-106). 넓은 화면은 넘칠 때만 줄바꿈, 폰(560px 이하)은 5칸씩 두 줄 */
 .top nav{flex-wrap:wrap;justify-content:flex-end;overflow:visible}
-@media (max-width:560px){.top{align-items:center}.top nav{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));flex:1;min-width:0;gap:2px}.top nav button{min-width:0;min-height:40px;padding:6px 2px;font-size:13px;letter-spacing:-.3px;overflow:hidden;text-overflow:ellipsis}}
+@media (max-width:560px){.top{align-items:center}.top nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));flex:1;min-width:0;gap:2px}.top nav button{min-width:0;min-height:40px;padding:6px 2px;font-size:13px;letter-spacing:-.3px;overflow:hidden;text-overflow:ellipsis}}
 @media (max-width:400px){.top nav button{font-size:12.5px;min-width:0}}
+/* 12-24 각종현황 묶음(원장 261224-184·196) — 메뉴 8개, 폰은 4칸씩 두 줄. 묶음 안 버튼 3개(.hubbar)와 숫자(.hubn) */
+.hubn{display:inline-block;font-style:normal;font-size:11px;line-height:17px;min-width:17px;padding:0 4px;margin-left:4px;border-radius:999px;background:var(--red);color:#fff;font-weight:800;text-align:center;letter-spacing:0}.hubn[hidden],.hubn:empty{display:none}
+.hubbar{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:0 0 14px}
+.hubbar button{border:1.5px solid var(--line);background:#fff;border-radius:12px;min-height:44px;padding:8px 4px;font-size:15px;font-weight:700;color:var(--mute);white-space:nowrap}
+.hubbar button.on{background:var(--navy);border-color:var(--navy);color:#fff}
+@media (max-width:400px){.hubbar button{font-size:14px;letter-spacing:-.3px}.top nav .hubn{margin-left:2px;padding:0 3px;min-width:15px;font-size:10px;line-height:15px}}

@@ -1601,7 +1601,7 @@
     if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(done, fallback); else fallback();
     function fallback() { var ta = document.createElement("textarea"); ta.value = text; document.body.appendChild(ta); ta.select(); try { document.execCommand("copy"); done(); } catch (e) { toast("복사 실패 — 직접 선택해 복사해 주세요"); } ta.remove(); }
   }
-  function go(view, shopId) { state.view = view; if (shopId !== undefined) state.shopId = shopId; render(); window.scrollTo(0, 0); }
+  function go(view, shopId) { if (view === "hub") view = hubLast(); if (isHub(view)) store.set("hub", view); state.view = view; if (shopId !== undefined) state.shopId = shopId; render(); window.scrollTo(0, 0); }
   function inCart(id) { return state.cart.some(function (e) { return e.shopId === id; }); }
   function toggleCart(id) {
     if (inCart(id)) state.cart = state.cart.filter(function (e) { return e.shopId !== id; });
@@ -2502,7 +2502,28 @@
       "</div>";
     return h;
   }
-  var VIEWS = { philco: viewPhilco, paste: viewPaste, shop: viewShop, quote: viewQuote, ledger: viewLedger, stay: viewStay, lib: viewLib, home: viewHome, reply: viewReply, guest: function () { return window.PBG ? window.PBG.view() : '<div class="empty">예약현황을 불러오는 중…</div>'; }, njob: function () { return window.PBN ? window.PBN.view() : '<div class="empty">N잡현황을 불러오는 중…</div>'; } }; // 예약현황(손님 현황판)은 guests.js 가 그린다(12-14, 원장 261214-76~79)
+  /* 12-24 '각종현황' 묶음(원장 261224-184·196): 윗줄 메뉴 하나에 예약현황·홍보현황·N잡현황. 마지막에 본 현황 이름만 기기에 남긴다(자료는 남기지 않음).
+     숫자 = 사장님이 하실 일: 예약현황 '놓치면 안 되는 것' + 홍보현황 '정할 것' 답 전 + N잡현황 제안 답 전. 각 화면의 urgent() 가 센다. */
+  var HUB = [["guest", "예약현황"], ["promo", "홍보현황"], ["njob", "N잡현황"]];
+  function isHub(v) { return HUB.some(function (x) { return x[0] === v; }); }
+  function hubLast() { var v = store.get("hub", "guest"); return isHub(v) ? v : "guest"; }
+  function hubMod(v) { return v === "guest" ? window.PBG : v === "promo" ? window.PBP : window.PBN; }
+  function hubNum(v) { var m = hubMod(v); return sync.user && m && m.urgent ? m.urgent() : 0; }
+  function hubBar() { return '<div class="hubbar" data-key="hubbar">' + HUB.map(function (x) { return '<button data-view="' + x[0] + '"' + (state.view === x[0] ? ' class="on" aria-current="page"' : "") + ">" + x[1] + '<i class="hubn" data-hubn="' + x[0] + '"></i></button>'; }).join("") + "</div>"; }
+  function badge() {
+    var sum = 0, put = function (el, n) { if (!el) return; el.textContent = n ? (n > 99 ? "99+" : n) : ""; el.hidden = !n; };
+    HUB.forEach(function (x) { var n = hubNum(x[0]); sum += n; put(document.querySelector('[data-hubn="' + x[0] + '"]'), n); });
+    put($("#hubN"), sum);
+  }
+  /* 로그인한 기기는 현황 화면을 열기 전에도 숫자가 보이게 한 번씩 차례로 받아 둔다(메모리에만). 로그아웃하면 바로 비운다 */
+  function hubWarm() {
+    var mods = HUB.map(function (x) { return hubMod(x[0]); }).filter(Boolean);
+    if (!sync.user) { mods.forEach(function (m) { m.clear(); }); hubWarm.on = false; return; }
+    if (hubWarm.on || mods.length < HUB.length) return;
+    hubWarm.on = true;
+    setTimeout(function () { mods.reduce(function (p, m) { return p.then(function () { return sync.user ? m.warm() : null; }); }, Promise.resolve()); }, 2000);
+  }
+  var VIEWS = { philco: viewPhilco, paste: viewPaste, shop: viewShop, quote: viewQuote, ledger: viewLedger, stay: viewStay, lib: viewLib, home: viewHome, reply: viewReply, guest: function () { return window.PBG ? window.PBG.view() : '<div class="empty">예약현황을 불러오는 중…</div>'; }, promo: function () { return window.PBP ? window.PBP.view() : '<div class="empty">홍보현황을 불러오는 중…</div>'; }, njob: function () { return window.PBN ? window.PBN.view() : '<div class="empty">N잡현황을 불러오는 중…</div>'; } }; // 예약현황(손님 현황판)은 guests.js 가 그린다(12-14, 원장 261214-76~79)
   /* 붙여넣은 손님 글은 화면을 다시 그려도 지워지지 않게 따로 간직한다(이 탭을 닫을 때까지) */
   var DRAFT_IDS = ["paste", "spaste", "upaste", "rmsg", "rnote"], DRAFT = {};
   function draftGet(id) { try { var v = sessionStorage.getItem("pb_draft_" + id); if (v != null) return v; } catch (e) { } return DRAFT[id] || ""; }
@@ -2542,12 +2563,13 @@
     while (f) { fn = f.nextSibling; from.removeChild(f); f = fn; }
   }
   function render() {
-    var app = $("#app"), html = (VIEWS[state.view] || viewHome)(), vk = state.view + "|" + (state.view === "shop" ? state.shopId : state.view === "stay" ? state.stay.tab : "");
+    var app = $("#app"), html = (isHub(state.view) ? hubBar() : "") + (VIEWS[state.view] || viewHome)(), vk = state.view + "|" + (state.view === "shop" ? state.shopId : state.view === "stay" ? state.stay.tab : "");
     if (render.vk !== vk || !app.firstChild) app.innerHTML = html; else { var tmp = document.createElement("div"); tmp.innerHTML = html; morphChildren(app, tmp); }
     render.vk = vk;
     DRAFT_IDS.forEach(function (id) { var el = $("#" + id), v = draftGet(id); if (el && v) { if (el !== document.activeElement) el.value = v; var dt = el.closest("details"); if (dt) dt.open = true; } });
     $("#cartCount").textContent = state.cart.length;
-    document.querySelectorAll(".top nav button").forEach(function (b) { b.classList.toggle("on", b.dataset.view === state.view || (state.view === "shop" && b.dataset.view === "home")); });
+    document.querySelectorAll(".top nav button").forEach(function (b) { b.classList.toggle("on", b.dataset.view === state.view || (state.view === "shop" && b.dataset.view === "home") || (b.dataset.view === "hub" && isHub(state.view))); });
+    hubWarm(); badge();
   }
   function rerenderKeep(id) { var el = $("#" + id), pos = el ? el.selectionStart : 0; render(); el = $("#" + id); if (el) { el.focus(); try { el.setSelectionRange(pos, pos); } catch (e) { } } }
   function refreshQuote(keepFocus) { save(); if (!keepFocus) render(); }
@@ -2828,7 +2850,7 @@
   var verEl = $("#ver"); if (verEl) verEl.textContent = "필보드 버전 " + (window.PB_BUILD === "dev" ? "개발용(이 PC)" : window.PB_BUILD) + " · 요금 자료 " + D.version;
   fxFetch();
   window.PB = { Calc: Calc, Text: Text, Stay: Stay, state: state, rcCompare: rcCompare, parsePaste: parsePaste, parseStayPaste: parseStayPaste, PRIV: PRIV, loadPrivate: loadPrivate, sync: sync, doSync: doSync, mergeRec: mergeRec, guessDest: guessDest, ledgerCands: ledgerCands, ensureInCart: ensureInCart, maskPII: maskPII, chatInfo: chatInfo, chatTail: chatTail, REPLY: REPLY,
-    api: api, fresh: fresh, toast: toast, render: render, esc: esc, syncBox: syncBox, go: go }; // api~go = 예약현황(guests.js)·N잡현황(njob.js, 12-14 원장 261214-106)이 쓰는 것
+    api: api, fresh: fresh, toast: toast, render: render, esc: esc, syncBox: syncBox, go: go, badge: badge, hubWarm: hubWarm }; // api~go = 예약현황(guests.js)·N잡현황(njob.js, 12-14 원장 261214-106)이 쓰는 것
   if (!PRIV.ok && (store.get("pkey", null) || (sb && sess))) { PRIV.loading = true; render(); loadPrivate(); } else render();
   PB.shareDone = takeShare(); // 안드로이드 '공유하기'로 열렸으면 [답장] 첨부에 넣는다(로그인 확인 후)
 })();

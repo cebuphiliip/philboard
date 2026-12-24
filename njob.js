@@ -76,12 +76,12 @@
 
   /* ---------- 자료 ---------- */
   function load() {
-    if (N.loading) return;
-    N.loading = true; N.err = "";
-    PB.fresh().then(function () { return PB.api("/rest/v1/pb_njob?select=id,data,owner,updated_at", { auth: true }); }).then(function (rows) {
+    if (N.loading) return N.loading;
+    N.err = "";
+    return N.loading = PB.fresh().then(function () { return PB.api("/rest/v1/pb_njob?select=id,data,owner,updated_at", { auth: true }); }).then(function (rows) {
       N.rows = (rows || []).filter(function (r) { return r && r.id && r.data; }).map(function (r) { r.owner = r.owner || {}; return r; });
       N.at = Date.now();
-    }, function (e) { N.err = "불러오지 못했습니다: " + (e.message || e); N.at = Date.now(); }).then(function () { N.loading = false; if (PB.state.view === "njob") PB.render(); });
+    }, function (e) { N.err = "불러오지 못했습니다: " + (e.message || e); N.at = Date.now(); }).then(function () { N.loading = false; if (!PB.sync.user) N.rows = null; if (PB.state.view === "njob") PB.render(); else PB.badge(); });
   }
   function parts() {
     var sum = {}, jobs = [];
@@ -269,5 +269,7 @@
   });
   document.addEventListener("input", function (ev) { var t = ev.target; if (PB.state.view === "njob" && t.dataset && t.dataset.njmemobox) N.memo[t.dataset.njmemobox] = t.value; });
   document.addEventListener("visibilitychange", function () { if (!document.hidden && PB.state.view === "njob" && PB.sync.user && Date.now() - N.at > 60000) load(); });
-  window.PBN = { view: view, N: N, load: load };
+  function urgent() { return (N.rows || []).filter(function (r) { return r.data.status === "제안" && !(r.owner || {}).answer; }).length; }
+  function clear() { N.rows = null; N.memo = {}; N.at = 0; }
+  window.PBN = { view: view, N: N, load: load, urgent: urgent, clear: clear, warm: function () { return N.rows ? null : load(); } };
 })();

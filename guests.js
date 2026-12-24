@@ -149,6 +149,12 @@
     if (!s.via && !s.first_msg && !s.date) return '<p class="note" style="margin:0">아직 모름</p>';
     return '<div><b>' + esc(s.via || "경로 모름") + "</b>" + (s.date ? ' <span class="note">' + esc(md(s.date)) + "</span>" : "") + (s.ref ? ' <span class="note">' + esc(s.ref) + "</span>" : "") + "</div>" + (s.first_msg ? '<p class="note" style="margin:4px 0 0">“' + esc(s.first_msg) + "”</p>" : "");
   }
+  /* '어디서 보고 오셨나'(12-24, 원장 261224-196) — 사장님 몫 owner.src·src_at 에 저장, 홍보현황 5번 칸에 합산. 같은 버튼을 다시 누르면 지움 */
+  var SEEN = ["카페", "블로그", "인스타", "쇼츠", "세백", "카톡 채널", "지인", "모름"];
+  function seenSec(r) {
+    var v = (r.owner || {}).src || "";
+    return '<div class="note" style="margin-top:8px"><b>어디서 보고 오셨나</b>' + (v ? " · " + esc(v) : " · 아직 안 고름") + '</div><div class="gx-btns" style="margin-top:6px">' + SEEN.map(function (s) { return '<button class="btn sm ' + (v === s ? "" : "ghost") + '" aria-pressed="' + (v === s) + '" data-gsrc="' + esc(r.data.id) + "|" + s + '">' + s + "</button>"; }).join("") + "</div>";
+  }
   function histSec(c) {
     var h = (c.history || []).slice().sort(function (a, b) { return (b.d || "").localeCompare(a.d || ""); });
     return h.length ? '<ul class="gx-hist">' + h.map(function (x) { return "<li><b>" + esc(md(x.d)) + "</b>" + esc(x.t) + "</li>"; }).join("") + "</ul>" : '<p class="note" style="margin:0">변경 이력 없음</p>';
@@ -174,7 +180,7 @@
     if (open) {
       h += sec(c, td, "💰", "돈", ["money"], moneySec(c, td)) +
         sec(c, td, "✅", "예약 체크", ["items", "kinds"], stepsSec(c, st)) +
-        sec(c, td, "📍", "첫 문의", ["source"], srcSec(c)) +
+        sec(c, td, "📍", "첫 문의", ["source"], srcSec(c) + seenSec(r)) +
         sec(c, td, "🕒", "변경 이력 · 마지막 소식 " + (la ? md(la) : "모름"), ["history", "last_contact"], histSec(c)) +
         sec(c, td, "📝", "특이사항", ["notes"], notesSec(r)) +
         sec(c, td, "🔗", "바로가기", ["links", "folder"], linksSec(c)) +
@@ -207,12 +213,12 @@
 
   /* ---------- 화면 ---------- */
   function load() {
-    if (G.loading) return;
-    G.loading = true; G.err = "";
-    PB.fresh().then(function () { return PB.api("/rest/v1/pb_guests?select=id,data,owner,updated_at", { auth: true }); }).then(function (rows) {
+    if (G.loading) return G.loading;
+    G.err = "";
+    return G.loading = PB.fresh().then(function () { return PB.api("/rest/v1/pb_guests?select=id,data,owner,updated_at", { auth: true }); }).then(function (rows) {
       G.rows = (rows || []).filter(function (r) { return r && r.id && r.data; }).map(function (r) { r.data.id = r.data.id || r.id; r.owner = r.owner || {}; return r; });
       G.at = Date.now();
-    }, function (e) { G.err = "불러오지 못했습니다: " + (e.message || e); G.at = Date.now(); }).then(function () { G.loading = false; if (PB.state.view === "guest") PB.render(); });
+    }, function (e) { G.err = "불러오지 못했습니다: " + (e.message || e); G.at = Date.now(); }).then(function () { G.loading = false; if (!PB.sync.user) G.rows = null; if (PB.state.view === "guest" || PB.state.view === "promo") PB.render(); else PB.badge(); });
   }
   function match(r, q) {
     var c = r.data, s = c.source || {};
@@ -273,6 +279,11 @@
       return ownerPut(p[0], { status: p[1], st_at: new Date().toISOString() }, (r.data.name || "") + " → " + p[1]);
     }
     if (d.galive) { var ra = rowOf(d.galive); return ownerPut(d.galive, { alive_at: new Date().toISOString() }, ((ra && ra.data.name) || "") + " — 진행중으로 기록했습니다"); }
+    if (d.gsrc) {
+      var sp = d.gsrc.split("|"), rs = rowOf(sp[0]); if (!rs) return;
+      var nv = (rs.owner || {}).src === sp[1] ? "" : sp[1];
+      return ownerPut(sp[0], { src: nv, src_at: new Date().toISOString() }, (rs.data.name || "") + (nv ? " — " + nv + " 보고 오심" : " — 고른 것을 지웠습니다"));
+    }
     if (d.gmemo) {
       var box = Array.prototype.filter.call(document.querySelectorAll("textarea[data-gmemobox]"), function (x) { return x.dataset.gmemobox === d.gmemo; })[0], v = box ? box.value : (G.memo[d.gmemo] || "");
       return ownerPut(d.gmemo, { memo: v, memo_at: new Date().toISOString() }, "메모를 저장했습니다");
@@ -287,5 +298,7 @@
   });
   document.addEventListener("compositionend", function (ev) { if (ev.target && ev.target.id === "gQ" && PB.state.view === "guest") { G.q = ev.target.value; rerenderKeep(); } });
   document.addEventListener("visibilitychange", function () { if (!document.hidden && PB.state.view === "guest" && PB.sync.user && Date.now() - G.at > 60000) { load(); } });
-  window.PBG = { view: view, G: G, effSt: effSt, misses: misses, load: load };
+  function urgent() { if (!G.rows) return 0; var td = tdy(); return misses(G.rows.map(function (r) { r.st = effSt(r, td); return r; }), td).length; }
+  function clear() { G.rows = null; G.memo = {}; G.at = 0; }
+  window.PBG = { view: view, G: G, effSt: effSt, misses: misses, load: load, urgent: urgent, clear: clear, warm: function () { return G.rows ? null : load(); }, SEEN: SEEN };
 })();
