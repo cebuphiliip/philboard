@@ -248,7 +248,7 @@
     } else if (!e.date) W("이용 날짜가 비었습니다 — 날짜를 넣어야 요금·휴무일·예약 가능 여부가 맞습니다.", true);
     else if (e.date < today()) W("이용 날짜(" + e.date + ")가 오늘보다 앞입니다 — 날짜를 확인하세요.", true);
     [e.time, e.start].forEach(function (v) { (String(v || "").match(/\d{1,2}:\d{2}/g) || []).forEach(function (hm) { var p = hm.split(":"); if (+p[0] > 23 || +p[1] > 59) W("시간 '" + hm + "'이(가) 맞지 않습니다 — 24시간 표기(예: 19:30)로 고치세요.", true); }); });
-    /* 공항: 인원에 맞는 차량(1~3인 이노바, 4~8인 밴, 9인+ 2대 — 원장 261118-48·261120-59, 감사 PB-C-13) */
+    /* 공항: 인원에 맞는 차량(1~3명 이노바, 4명 이노바·밴 둘 다 가능, 5~8명 밴, 9명+ 2대 — 원장 261225-129, 감사 PB-C-13). 넷가는 고른 차종 그대로 */
     if (shop.paxText && shop.form !== "airport" && !String(e.paxText || "").trim()) W(shop.paxText + " 칸이 비었습니다 — 인원을 넣어야 업체폼에 인원이 나갑니다(원장 261202-55).");
     if (shop.paxText && shop.form === "airport") {
       var air = airInfo(e);
@@ -257,9 +257,11 @@
       if (air.bad) W("한국 출발 날짜(" + e.depDate + ")와 막탄공항 도착 날짜(" + e.date + ")가 맞지 않습니다 — 같은 날이거나 하루 전이어야 합니다.", true);
       var pxs = String(e.paxText || "").replace(/\([^)]*\)/g, ""), pxm = pxs.match(/\d+(?=\s*명)/g) || (/명/.test(pxs) ? [] : pxs.match(/\d+/g) || []), pn = pxm.reduce(function (a, x) { return a + (+x); }, 0), inn = e.q.innova || 0, van = e.q.van || 0, k14 = e.q.krw14 || 0, k58 = e.q.krw58 || 0;
       if (!pn) W("공항 인원 칸이 비었습니다 — 인원을 넣어야 업체에 전달되고 차량이 맞는지 확인됩니다.");
-      else if (pn > 8 * van + 3 * inn + 4 * k14 + 8 * k58) W("인원 " + pn + "명인데 차량이 " + [inn ? "이노바 " + inn + "대" : "", van ? "밴 " + van + "대" : "", k14 ? "원화 1~4명 " + k14 + "대" : "", k58 ? "원화 5~8명 " + k58 + "대" : ""].filter(Boolean).join("·") + "입니다 — 이노바는 1~3인, 밴은 4~8인(원화는 1~4명·5~8명), 9명 이상은 2대입니다.", true);
-      /* 원화 1~4명 요금으로 4명을 태우면 차량은 밴 → 넷가 1,000 → 1,300페소(아이디어 ①, 원장 261120-59·261118-48) */
-      if (k14 && pn) { var four = Math.min(k14, Math.max(0, pn - 8 * van - 3 * inn - 8 * k58 - 3 * k14)); if (four) add(r.net, { on: 300 }, four); }
+      else {
+        var inns = inn + k14, vans = van + k58, cars = [inn ? "이노바 " + inn + "대" : "", van ? "밴 " + van + "대" : "", k14 ? "원화 이노바 " + k14 + "대" : "", k58 ? "원화 밴 " + k58 + "대" : ""].filter(Boolean).join("·");
+        if (pn > 8 * vans + 4 * inns || (pn >= 5 && pn <= 8 && !vans) || (pn <= 3 && vans)) W("인원 " + pn + "명인데 차량이 " + cars + "입니다 — 1~3명은 이노바, 5~8명은 밴, 4명은 이노바·밴 둘 다 가능, 9명 이상은 2대입니다.", true);
+        else if (pn === 4) W("4명은 이노바·밴 둘 다 됩니다(지금 " + cars + ") — 짐 개수·체구를 손님께 확인하고, 짐이 많거나 더 여유롭게 가고 싶어 하시면 밴으로 해 주세요.");
+      }
       if (k14 + k58 && inn + van) W("달러 요금과 원화 요금이 같이 담겼습니다 — 손님께는 한 가지로만 안내하세요.");
     }
     /* 혼자 예약 */
