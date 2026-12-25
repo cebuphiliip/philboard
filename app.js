@@ -32,7 +32,7 @@
   function dropWhere(t) { return typeof t === "string" ? t.replace(/^[☝\s]*어디서\s*보고\s*오셨나요[^\n]*(\n|$)/gm, "") : t; }
   Object.keys(state.edited).forEach(function (k) { state.edited[k] = dropWhere(state.edited[k]); });
   var isStayOut = function (k) { return /^(stay_|sol_)/.test(k); };
-  function newEntry(id) { var e = { shopId: id, date: "", time: "", start: "", q: {}, ages: "", pickup: "", drop: "", luggage: "", option: "", roster: "", note: "", sitter: "", sitterN: "", paxText: "" }, s = shopById(id); return s && s.rent ? Object.assign(e, rcDefaults()) : s && s.villa ? Object.assign(e, { vName: "", vNights: "1박", vProfit: (+ST.villaProfit || 50) + "달러", vAdults: "", vKids: "", vLate: "", vLateReq: "", vMap: "" }) : e; } // 렌트카 기본값(결제 방식·1대·자동 판정) / 풀빌라 기본값(수익 50달러, 원장 261130-40)
+  function newEntry(id) { var e = { shopId: id, date: "", time: "", start: "", q: {}, ages: "", pickup: "", drop: "", luggage: "", option: "", roster: "", note: "", sitter: "", sitterN: "", paxText: "", depDate: "" }, s = shopById(id); return s && s.rent ? Object.assign(e, rcDefaults()) : s && s.villa ? Object.assign(e, { vName: "", vNights: "1박", vProfit: (+ST.villaProfit || 50) + "달러", vAdults: "", vKids: "", vLate: "", vLateReq: "", vMap: "" }) : e; } // 렌트카 기본값(결제 방식·1대·자동 판정) / 풀빌라 기본값(수익 50달러, 원장 261130-40)
   function kidIn(s, e) { return s.items.some(function (it) { return (e.q[it.key] || 0) > 0 && /아동|키즈|어린이|kid/i.test(it.label + " " + it.key); }); } // 아동 코스·아동권을 담았나(감사 PB-B-20)
 
   /* ---------- 요금 표기 ---------- */
@@ -200,6 +200,20 @@
      r.extra = 금액에 더하는 줄(업체 몫 — 수익 0), r.warns = 화면 경고(hard 면 복사 전에 한 번 더 묻는다), r.notes = 손님 견적에 넣는 안내 */
   function lab(it, e) { var l = it.label; if (it.labelFrom && e && e.date) Object.keys(it.labelFrom).sort().forEach(function (d) { if (e.date >= d) l = it.labelFrom[d]; }); return l; }
   function reHit(src, txt) { return !!(src && txt && new RegExp(src, "i").test(txt)); }
+  /* 공항픽업 항공 일정(원장 261225-125): 날짜 칸(e.date)=막탄공항 도착 날짜, e.depDate=한국 출발 날짜(비우면 자동).
+     자동: 한국→세부 비행 약 4시간 반 - 시차 1시간이라 새벽 4시 전 도착이면 전날 출발, 그 밖은 같은 날 출발. 도착 시간을 모르면 출발일을 짐작하지 않는다 */
+  function airMin(t) {
+    t = String(t || ""); var m = /(\d{1,2})\s*(?::|시)\s*(\d{1,2}|반)?/.exec(t) || /^\s*(\d{1,2})\s*$/.exec(t); if (!m) return null;
+    var h = +m[1], mi = m[2] === "반" ? 30 : +(m[2] || 0);
+    if (h === 12 && /오전|새벽|밤|자정|am/i.test(t)) h = 0; else if (h < 12 && (/오후|저녁|pm/i.test(t) || (/밤/.test(t) && h >= 6))) h += 12;
+    return h > 23 || mi > 59 ? null : h * 60 + mi;
+  }
+  function airInfo(e) {
+    var op = /\d{1,2}:\d{2}/.exec(e.option || ""), raw = String(e.time || "").trim() || (op ? op[0] : ""), mn = airMin(raw), ok = /^\d{4}-\d{2}-\d{2}$/.test(e.date || ""), prev = ok ? addDays(e.date, -1) : "";
+    var dep = e.depDate || (ok && mn != null ? (mn < 240 ? prev : e.date) : ""), tm = mn != null ? (mn < 360 ? "새벽 " : "") + hhmm(mn) : raw;
+    return { min: mn, prev: prev, dep: dep, depKo: dateKo(dep), arrKo: [dateKo(e.date), tm].filter(Boolean).join(" "), bad: !!(e.depDate && ok && e.depDate !== e.date && e.depDate !== prev) };
+  }
+  function airLine(e) { var a = airInfo(e); return a.dep && e.date && a.min != null ? "한국 " + a.depKo.replace(/^\d{4}년 /, "") + " 출발 → 막탄공항 " + a.arrKo.replace(/^\d{4}년 /, "") + " 도착" : ""; }
   function isAirport(t) { t = t || ""; return /공항|airport/i.test(t) && !/공항 ?(인근|근처)/.test(t); }
   function dayOf(iso) {
     var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || ""); if (!m) return null;
@@ -237,6 +251,10 @@
     /* 공항: 인원에 맞는 차량(1~3인 이노바, 4~8인 밴, 9인+ 2대 — 원장 261118-48·261120-59, 감사 PB-C-13) */
     if (shop.paxText && shop.form !== "airport" && !String(e.paxText || "").trim()) W(shop.paxText + " 칸이 비었습니다 — 인원을 넣어야 업체폼에 인원이 나갑니다(원장 261202-55).");
     if (shop.paxText && shop.form === "airport") {
+      var air = airInfo(e);
+      if (air.min == null) W("막탄공항 도착 시간이 비었거나 읽지 못했습니다 — 00:40처럼 24시간으로 넣어야 한국 출발일·도착 시각이 손님 글과 업체폼에 나갑니다.");
+      else if (e.date && !e.depDate && air.min < 300) W("새벽 도착편입니다 — 날짜 칸이 '도착 날짜'가 맞는지 항공권과 확인해 주세요. 지금은 " + airLine(e) + "으로 나갑니다.");
+      if (air.bad) W("한국 출발 날짜(" + e.depDate + ")와 막탄공항 도착 날짜(" + e.date + ")가 맞지 않습니다 — 같은 날이거나 하루 전이어야 합니다.", true);
       var pxs = String(e.paxText || "").replace(/\([^)]*\)/g, ""), pxm = pxs.match(/\d+(?=\s*명)/g) || (/명/.test(pxs) ? [] : pxs.match(/\d+/g) || []), pn = pxm.reduce(function (a, x) { return a + (+x); }, 0), inn = e.q.innova || 0, van = e.q.van || 0, k14 = e.q.krw14 || 0, k58 = e.q.krw58 || 0;
       if (!pn) W("공항 인원 칸이 비었습니다 — 인원을 넣어야 업체에 전달되고 차량이 맞는지 확인됩니다.");
       else if (pn > 8 * van + 3 * inn + 4 * k14 + 8 * k58) W("인원 " + pn + "명인데 차량이 " + [inn ? "이노바 " + inn + "대" : "", van ? "밴 " + van + "대" : "", k14 ? "원화 1~4명 " + k14 + "대" : "", k58 ? "원화 5~8명 " + k58 + "대" : ""].filter(Boolean).join("·") + "입니다 — 이노바는 1~3인, 밴은 4~8인(원화는 1~4명·5~8명), 9명 이상은 2대입니다.", true);
@@ -847,6 +865,10 @@
       if (shop.villa && e) return Villa.after(shop, e); // 풀빌라: 예약 내용 전부 + 구글맵 위치(원장 261130-40)
       if (shop.afterBy) return reHit(shop.afterBy.match, e && e.option) ? shop.afterBy.yes : shop.afterBy.no; // 어메이징쇼: 솔타나 투숙이면 객실 테이블, 아니면 따로 안내(감사 PB-C-18)
       if (shop.afterOnsite && e && +(e.q || {}).onsite > 0) return (shop.items.some(function (it) { return it.key !== "onsite" && +e.q[it.key] > 0; }) ? shop.afterOnsite.mix : shop.afterOnsite.only); // 비원 현장주문(12-05)
+      if (shop.form === "airport" && e && e.date) { // 공항픽업: 한국 출발일·막탄공항 도착 날짜와 시각(원장 261225-125)
+        var air = airInfo(e);
+        return shop.afterText.replace("\n\n", function () { return "\n\n[항공 일정]\n" + (air.depKo ? "· 한국 출발: " + air.depKo + "\n" : "") + "· 막탄국제공항 도착: " + air.arrKo + (air.min != null ? " (세부 현지 시각)" : "") + "\n\n"; });
+      }
       if (shop.afterText) return shop.afterText;
       if (shop.after === "customer_channel") return "★ " + shop.name + " 예약이 완료되었습니다.\n아래 " + (shop.channelName || shop.name) + " 카카오톡 채널로 연락하셔서 \"" + B + "를 통해 " + eul(shop.name) + " 예약한 " + who + "\"이라고 말씀해 주세요. " + (shop.noPickup ? "이용 시간과 준비물" : "픽업 시간과 준비물") + " 등 상세 내용을 업체에서 바로 안내해 드립니다.\n" + (shop.channel || "(업체 채널 주소 확인 필요)") + (shop.meet ? "\n" + shop.meet : "");
       if (shop.after === "vendor_contacts") return "★ " + shop.name + " 예약이 완료되었습니다.\n알려 주신 카카오톡 ID(연락처)로 " + shop.name + "에서 직접 연락드려 " + (shop.vendorPays ? "일정·결제와 " : "") + "픽업 시간과 상세 내용을 안내해 드립니다. 카카오톡 ID 검색 허용과 친구 추가 차단 해제를 꼭 확인해 주세요." + (shop.payback ? "\n" + shop.payback : "");
@@ -889,6 +911,8 @@
         case "pickup+time": return e.pickup + (e.time ? " " + e.time : "");
         case "pickup+time/": return e.pickup + " / " + e.time;
         case "time": return e.time;
+        case "airDep": return airInfo(e).depKo; // 공항픽업 한국 출발일(원장 261225-125)
+        case "airArr": return airInfo(e).arrKo;
         case "time-": return (e.time || "").replace(/\s*\(.*\)\s*$/, ""); // 괄호 속 출발 시각 빼고 코스만(블루웨이브, 원장 261130-55)
         case "luggage": return e.luggage;
         case "pickInc": return e.pickInc || "(포함/불포함 확인 필요)"; // 워프라운지 픽업 포함 여부(원장 261204-39)
@@ -1569,6 +1593,8 @@
         var shop = shopById(e.shopId);
         if (shop.rounds && /^\s*\d+\s*라운드/.test(k)) { hits += parseRound(shop, e, Math.max(0, parseInt(k, 10) - 1), v); return; } // 골프 'N라운드: 날짜 / 골프장 / 인원 / 티업'(원장 261125-70)
         if (/보모|시터/.test(k)) { if (!shop.sitter) return; var sm = /(\d{2,3})\s*분/.exec(v), sn = /(\d+)\s*명/.exec(v), so = sm ? sitterOpts(shop).filter(function (o) { return parseInt(o, 10) === +sm[1]; })[0] : null; if (so) { e.sitter = so; e.sitterN = (sn ? Math.min(3, Math.max(1, +sn[1])) : 1) + "명"; hits++; } }
+        else if (shop.form === "airport" && /출발/.test(k)) { var dd = parseDate(v); if (dd) { e.depDate = dd; hits++; } } // 한국 출발 날짜를 도착 날짜로 읽지 않게(원장 261225-125)
+        else if (shop.form === "airport" && /도착/.test(k) && !/항공|편명/.test(k)) { var ad = parseDate(v), at = /(?:(?:오전|오후|새벽|밤|저녁|자정)\s*)?\d{1,2}(?::\d{2}|\s*시(?:\s*\d{1,2}\s*분|\s*반)?)/.exec(v); if (ad) { e.date = ad; hits++; } if (at) { var am = airMin(at[0]); e.time = am == null ? at[0] : hhmm(am); hits++; } }
         else if (/날짜|일정/.test(k)) { var d = parseDate(v); if (d) { e.date = d; hits++; } }
         else if (/나이/.test(k)) { e.ages = v; hits++; }
         else if (/영문/.test(k)) { e.roster = v; hits++; }
@@ -1774,7 +1800,7 @@
         '<p class="note">★ 견적 필수: 날짜·인원' + (mas ? "·코스" : "") + ". 나머지는 예약 확정 때 채워도 됩니다.</p>" +
         (state.cust.member && s.memberPerk ? '<label class="chk" data-key="addon_' + s.id + '"><input type="checkbox" data-addon="' + i + '"' + (e.addOn ? " checked" : "") + '><span>추가 예약 (처음 상담 뒤에 더한 업체 → 카페 회원 할인)</span></label>' : "") +
         (isRounds(s, e) ? roundsBox(s, e, i, r) :
-        '<div class="grid2">' + field(e, i, "date", "이용 날짜 ★", "date") + (mas ? (s.needStart ? field(e, i, "start", "마사지 시작 시간") : "") : pt ? "" : (s.timeOptions ? field(e, i, "time", "선택", "", s.timeOptions) : field(e, i, "time", "시간(필요 시)"))) + "</div>" +
+        '<div class="grid2">' + field(e, i, "date", s.form === "airport" ? "막탄공항 도착 날짜 ★(세부 날짜)" : "이용 날짜 ★", "date") + (mas ? (s.needStart ? field(e, i, "start", "마사지 시작 시간") : "") : pt ? "" : (s.timeOptions ? field(e, i, "time", "선택", "", s.timeOptions) : field(e, i, "time", s.form === "airport" ? "막탄공항 도착 시간 ★ (예: 00:40)" : "시간(필요 시)"))) + (s.form === "airport" ? field(e, i, "depDate", "한국 출발 날짜(비우면 자동)", "date") : "") + "</div>" +
         '<div style="margin:10px 0">' + menuPick(s, e, i) + (s.items.length > 5 ? s.items.filter(function (it) { return e.q[it.key] > 0; }) : s.items).map(function (it) {
           return '<div class="qty" data-key="q_' + s.id + "_" + it.key + '"><span>' + esc(lab(it, e)) + "<small>" + priceStr(it.sp) + '</small></span><select data-e="' + i + '" data-q="' + it.key + '">' + nums.map(function (x) { return "<option" + (x === Number(e.q[it.key] || 0) ? " selected" : "") + ">" + x + "</option>"; }).join("") + "</select></div>";
         }).join("") + "</div>") +
@@ -1785,7 +1811,7 @@
         (needsContact(s) && !state.cust.contact ? '<p class="warn">이 업체는 손님 카카오톡 ID 또는 한국 연락처가 꼭 필요합니다.</p>' : "") +
         '<div data-key="rules_' + s.id + '">' + (r.warns || []).map(function (w) { return '<p class="warn' + (w.hard ? " big" : "") + '">' + (w.hard ? "🚨 " : "⚠ ") + esc(w.t) + "</p>"; }).join("") +
         (r.weekFix ? '<button class="btn sm gold" data-weekfix="' + i + '">' + (r.weekFix === "we" ? "주말 요금 상품으로 바꾸기" : "주중 요금 상품으로 바꾸기") + "</button>" : "") +
-        ((r.extra || []).length || (r.notes || []).length ? '<p class="note" style="margin:8px 0 0">손님 견적에 자동으로 들어가는 줄: ' + (r.extra || []).map(function (x) { return esc(x.label + " " + priceStr(x.p)); }).concat((r.notes || []).map(esc)).join(" / ") + "</p>" : "") + "</div>" +
+        ((r.extra || []).length || (r.notes || []).length ? '<p class="note" style="margin:8px 0 0">손님 견적에 자동으로 들어가는 줄: ' + (r.extra || []).map(function (x) { return esc(x.label + " " + priceStr(x.p)); }).concat((r.notes || []).map(esc)).join(" / ") + "</p>" : "") + (s.form === "airport" && airLine(e) ? '<p class="note" style="margin:8px 0 0"><b>✈ ' + esc(airLine(e)) + "</b></p>" : "") + "</div>" +
         '<p class="note" style="margin:8px 0 0">' + (r.noPrice ? (s.quoteNote || "요금은 업체가 직접 안내합니다.") : "예약 시 " + nowStr(r.sp) + (onsiteStr(r.sp) ? (s.allPrepay ? " · 예약 시 결제 " : " · 현장결제 ") + onsiteStr(r.sp) : "") + (s.prepayOnsite ? " (원화 사전결제 " + won(r.prepayKrw) + ")" : "")) + "</p></div>";
     });
     if (c.pre) h += '<div class="card" data-key="fxcard" style="margin-top:10px">' + fxInput() + "</div>";
