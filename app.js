@@ -282,10 +282,11 @@
     }
     /* 수익 0이라 견적 상품으로 팔지 않는 것 — '가능합니다, 원하시면 상담 때 안내' 한 줄(빅보스 주니어·숙박 추가, 원장 261125-63) */
     if (shop.askLine) N(shop.askLine);
-    /* 아동 나이 상한(클럽세부·골드: 만 11세까지, 원장 261125-66) — 넘는 아이는 성인 요금 */
+    /* 아동 나이 상한(클럽세부: 만 11세까지, 원장 261125-66 · 골드: 초등학생까지, 원장 261228-135) — 넘는 아이는 성인 요금 */
     if (shop.kidMax != null) {
       var kag = agesList(e), ovr = kag.filter(function (a) { return a > shop.kidMax; }).length, kin = kag.length - ovr;
-      if (ovr && Number(e.q.child || 0) > kin) W("만 " + (shop.kidMax + 1) + "세 이상 " + ovr + "명은 성인 요금입니다(아동은 만 " + shop.kidMax + "세까지) — 성인 칸으로 옮겨 주세요.", true);
+      if (ovr && Number(e.q.child || 0) > kin) W("만 " + (shop.kidMax + 1) + "세 이상 " + ovr + "명은 성인 요금입니다(아동은 " + (shop.kidTxt || "만 " + shop.kidMax + "세") + "까지) — 성인 칸으로 옮겨 주세요.", true);
+      if (shop.kidTxt && kag.some(function (a) { return a === shop.kidMax; })) W("만 " + shop.kidMax + "세가 있습니다 — " + shop.kidTxt + "이면 아동, 중학생이면 성인 요금입니다. 손님께 확인해 주세요.", false);
     }
     /* 날짜: 휴무 요일, 골프 주말·공휴일 요금 */
     var di = dayOf(e.date);
