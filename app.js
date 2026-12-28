@@ -1236,9 +1236,17 @@
       c.total = c.room + extra; c.krw = fxKrw(c.total);
       return c;
     },
-    /* 솔타나 한달살기 계산(아이디어 ③, 원장 261120-58·261125-74·261125-147): 객실당 110만원(30일 미만 기준) + 30일 넘긴 날 하루 50달러
+    /* 솔타나 한달살기 계산(아이디어 ③, 원장 261120-58·261125-74·261125-147): 객실당 110만원(30일까지) + 30일 넘긴 날(며칠이면 하루 50달러, 보름 55만원, 두 달 가까이 110만원 — 원장 261227-57, 구간은 shops.js overSteps)
        + 객실당 3~4명이면 엑베 한 달 50달러 + 30일 넘긴 날 엑베 박당 10달러 */
     month: function () {
+      var m = Stay.monthBase(); if (!m) return null;
+      var M = m.M, over = Math.min(m.over, M.maxDays - M.days), step = M.overSteps.filter(function (x) { return over >= x.from; }).pop() || { krw: 0, covers: 0 };
+      m.rest = m.over - over; m.over = over; m.overKrw = step.krw; m.overBlock = Math.min(over, step.covers); m.overDays = over - m.overBlock; m.bedOver = m.bed ? over * M.overBedUsd : 0; // overBlock = 묶음 금액에 든 날, overDays = 하루씩 더하는 날
+      m.krw = (M.krw + m.overKrw) * m.rooms; m.usdAdd = (m.overDays * M.overUsd + m.bed + m.bedOver) * m.rooms;
+      if (m.rest) m.warn.push(M.maxDays + "일을 넘는 " + m.rest + "일은 정해진 요금이 없습니다 — 아래 합계는 " + M.maxDays + "일까지의 금액이고, 손님 글에는 '날짜에 맞춰 따로 안내'로 적힙니다. 나머지 금액은 직접 정해 주세요.");
+      return m;
+    },
+    monthBase: function () { // 한 달 요금·엑베·같은 기간 룸온리. 30일 넘긴 날의 금액은 위 month 가 구간표로 다시 계산한다
       var s = state.stay.sol, M = ST.soltanaMonth; if (!M) return null;
       var days = Math.max(1, Math.min(120, Math.round(+s.mDays || M.days))), rooms = Math.max(1, +s.mRooms || 1), pax = Math.max(1, Math.min(M.maxPax, +s.mPax || 2));
       var over = Math.max(0, days - M.days), bed = pax >= M.bedFrom ? M.bedUsd : 0, bedOver = bed && over ? over * (M.overBedUsd || 0) : 0, krw = M.krw * rooms, usdAdd = (over * M.overUsd + bed + bedOver) * rooms;
@@ -1251,11 +1259,14 @@
       var M = m.M, per = m.rooms > 1 ? " × " + m.rooms + "객실" : "", man = function (n) { return (n / 10000).toLocaleString("ko-KR") + "만원"; };
       var t = "안녕하세요, 솔타나콘도텔입니다. 한달살기 요금을 안내해 드립니다.\n\n■ 솔타나콘도텔 한달살기" + (s.mIn ? " — " + dateKo(s.mIn) + " 입실" : "") + "\n";
       t += "· " + m.days + "일 · " + m.rooms + "객실 · 객실당 " + m.pax + "명\n";
-      t += "· 한 달(30일 미만 기준) 정상가 " + man(M.official) + " → 투윙스 프로모 " + man(M.krw) + per + (m.rooms > 1 ? " = " + won(m.krw) : "") + "\n";
-      if (m.over) t += "· 30일을 넘긴 " + m.over + "일 × " + usd(M.overUsd) + per + " = " + usd(m.over * M.overUsd * m.rooms) + "\n";
+      t += "· 한 달(30일까지) 정상가 " + man(M.official) + " → 투윙스 프로모 " + man(M.krw) + per + (m.rooms > 1 ? " = " + won(M.krw * m.rooms) : "") + "\n";
+      if (m.overKrw) t += "· 30일을 넘긴 " + m.overBlock + "일 추가 " + man(m.overKrw) + per + (m.rooms > 1 ? " = " + won(m.overKrw * m.rooms) : "") + "\n";
+      if (m.overDays) t += "· " + (m.overKrw ? "그 뒤 " : "30일을 넘긴 ") + m.overDays + "일 × " + usd(M.overUsd) + per + " = " + usd(m.overDays * M.overUsd * m.rooms) + "\n";
       if (m.bed) t += "· 엑스트라베드(객실당 3~4명) 한 달 " + usd(M.bedUsd) + per + " = " + usd(M.bedUsd * m.rooms) + "\n";
       if (m.bedOver) t += "· 30일을 넘긴 " + m.over + "일 엑스트라베드 × " + usd(M.overBedUsd) + per + " = " + usd(m.bedOver * m.rooms) + "\n";
-      t += "→ 합계 " + won(m.krw) + (m.usdAdd ? " + " + usd(m.usdAdd) + "\n" + fxLine(m.usdAdd).replace("→ 원화로 입금하실 경우", "→ 달러분(" + usd(m.usdAdd) + ")을 원화로 입금하실 경우") + "\n→ 원화 합계: " + won(m.krw + fxKrw(m.usdAdd)) : "") + "\n";
+      t += "→ " + (m.rest ? M.maxDays + "일까지 합계 " : "합계 ") + won(m.krw) + (m.usdAdd ? " + " + usd(m.usdAdd) + "\n" + fxLine(m.usdAdd).replace("→ 원화로 입금하실 경우", "→ 달러분(" + usd(m.usdAdd) + ")을 원화로 입금하실 경우") + "\n→ 원화 합계: " + won(m.krw + fxKrw(m.usdAdd)) : "") + "\n";
+      if (m.rest) t += "· " + M.maxDays + "일을 넘는 " + m.rest + "일 요금은 날짜에 맞춰 따로 안내해 드리겠습니다.\n";
+      if (m.over) t += "※ " + M.flex + "\n";
       t += "\n[포함] " + M.incl.join(" · ") + "\n[불포함] " + M.excl.join(" · ") + "\n";
       t += "\n※ 한 객실에 성인 2명 + 아동 2명 또는 성인 3명 + 아동 1명까지 묵으실 수 있습니다.\n※ " + ST.soltanaNote + "\n※ " + D.priceDate + " 기준 요금입니다.\n[한화 입금] " + S.accounts.krw + "\n\n원하시는 입실 날짜와 인원 구성을 알려 주시면 예약 가능 여부를 바로 확인해 드리겠습니다.";
       return t;
@@ -1946,7 +1957,7 @@
         (vp ? '<p class="note" style="margin:6px 0 8px">위에 넣은 날짜·객실 수·인원·항공편·영문 성함·인원 구성을 비비안 탭으로 그대로 옮깁니다(솔타나 칸은 그대로 남습니다). 비비안 ' + esc(ST.vivien.packs.filter(function (x) { return x.key === vp.key; })[0].name) + '으로 넘어갑니다.</p><button class="btn gold" id="solToViv">비비안으로 같은 조건 견적</button>'
           : '<p class="note" style="margin:6px 0 0">룸온리만 고르면 넘길 수 없습니다 — 비비안은 입국팩·출국팩만 있습니다.</p>') + "</div>";
       var mo = Stay.month(); // 한달살기 계산(아이디어 ③) — 위 견적과 따로 쓰는 계산·안내 글
-      if (mo) h += '<details class="card" data-key="solmonth" style="margin-top:12px"' + (sc.nights >= 7 || s.mIn ? " open" : "") + '><summary><b>한달살기 계산</b> <span class="note">객실당 ' + won(mo.M.krw) + '(30일 미만 기준) · 30일 넘으면 하루 ' + usd(mo.M.overUsd) + ' · 객실당 3~4명이면 엑베 한 달 ' + usd(mo.M.bedUsd) + (mo.M.overBedUsd ? '(30일 넘긴 날은 엑베 박당 ' + usd(mo.M.overBedUsd) + ')' : '') + '</span></summary>' +
+      if (mo) h += '<details class="card" data-key="solmonth" style="margin-top:12px"' + (sc.nights >= 7 || s.mIn ? " open" : "") + '><summary><b>한달살기 계산</b> <span class="note">객실당 ' + won(mo.M.krw) + '(30일까지) · 며칠 넘으면 하루 ' + usd(mo.M.overUsd) + ' · 한 달+15일 ' + won(mo.M.krw + mo.M.overSteps[1].krw) + ' · 두 달 가까이 ' + won(mo.M.krw + mo.M.overSteps[2].krw) + ' · 객실당 3~4명이면 엑베 한 달 ' + usd(mo.M.bedUsd) + (mo.M.overBedUsd ? '(30일 넘긴 날은 엑베 박당 ' + usd(mo.M.overBedUsd) + ')' : '') + '</span></summary>' +
         '<div class="grid2" style="margin-top:8px">' + sInput(["sol", "mIn"], "입실 날짜", "date") + sInput(["sol", "mDays"], "투숙 일수(일)", "number", ' min="1" max="120"') + sSelect(["sol", "mRooms"], "객실 수", [1, 2, 3, 4, 5].map(function (n) { return [n, n + "객실"]; })) + sSelect(["sol", "mPax"], "객실당 인원(성인2+아동2 또는 성인3+아동1까지)", [1, 2, 3, 4].map(function (n) { return [n, n + "명"]; })) + "</div>" +
         (mo.warn.length ? '<p class="warn">⚠ ' + mo.warn.map(esc).join("<br>⚠ ") + "</p>" : "") +
         '<div class="total" style="margin-top:8px"><small>한달살기 합계</small><div class="big">' + won(mo.krw) + (mo.usdAdd ? " + " + usd(mo.usdAdd) : "") + "</div><small>" + (mo.usdAdd ? "원화 합계 " + won(mo.krw + fxKrw(mo.usdAdd)) + fxNote() + " · " : "") + "같은 기간 룸온리 " + usd(mo.roomOnly) + "</small></div>" +
