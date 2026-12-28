@@ -634,6 +634,8 @@
   function villaSavedMap(name) { return (store.get("villaMaps", {}) || {})[name] || ""; }
   function villaSaveMap(name, url) { var m = store.get("villaMaps", {}) || {}; url = String(url || "").trim(); if (/^https?:\/\/\S+$/.test(url)) m[name] = url; else if (!url) delete m[name]; else return; store.set("villaMaps", m); }
   function villaLabel(v) { return v.name + " (" + v.rooms + ")"; }
+  /* 손님 글의 끝 줄: 조식 포함 요금(에델로)·방 수에 따라 요금이 다른 곳(d.part)은 말이 달라진다(원장 261228-173·175) */
+  function villaFoot(d, w) { d = d || {}; return (d.part ? "방 사용 수(" + d.rooms + ") 기준" + w : "빌라 한 채 전체" + w) + "이며 " + (d.bf ? d.bf + "." : "조식은 포함되지 않습니다."); }
   function villaFind(name) { return (ST.villas || []).filter(function (v) { return villaLabel(v) === name || v.name === name; })[0] || null; }
   function villaProfitOf(p) { var n = parseInt(p, 10), ok = ST.villaProfits || [50, 40]; return ok.indexOf(n) >= 0 ? n : (+ST.villaProfit || 50); }
   function monthBefore(iso) { // 체크인 한 달 전 같은 날(그 달에 없는 날이면 그 달 마지막 날)
@@ -699,7 +701,7 @@
       else if (c.bal) t += "→ 예약금(지금 입금): " + usd(c.dep) + "\n→ 잔금: " + usd(c.bal) + " — 체크인하실 때 풀빌라에 직접 결제\n";
       else t += "→ 1박 예약이라 " + (c.late ? "숙박 요금 " : "") + "전액(" + usd(c.dep) + ")을 예약금으로 입금하시면 예약이 확정됩니다.\n";
       if (c.late) t += "→ 레이트체크아웃: " + usd(c.late) + " — 현장에서 풀빌라에 직접 결제\n";
-      return t + "  ※ 빌라 한 채 전체 요금이며 조식은 포함되지 않습니다.\n";
+      return t + "  ※ " + villaFoot(c.d, " 요금") + "\n";
     },
     /* ③ 입금 확인·완료 — 예약 내용 전부 + 구글맵 위치 */
     after: function (shop, e) {
@@ -711,7 +713,7 @@
         else if (c.bal) t += "· 잔금: " + usd(c.bal) + " — 체크인하실 때 풀빌라에 직접 결제해 주세요.\n";
       }
       if (x.map) t += "· 위치(구글맵): " + x.map + "\n";
-      return t + "※ 빌라 한 채 전체이며 조식은 포함되지 않습니다.\n※ 공항 ↔ 풀빌라 이동 차량은 포함되어 있지 않습니다(필요하시면 공항 픽업도 함께 예약해 드립니다).";
+      return t + "※ " + villaFoot(x.d, x.d && x.d.part ? " 예약" : "") + "\n※ 공항 ↔ 풀빌라 이동 차량은 포함되어 있지 않습니다(필요하시면 공항 픽업도 함께 예약해 드립니다).";
     },
     /* ④ 업체 전달폼 — ③과 같은 내용, 금액은 사장님이 업체에 입금하는 것만(손님가·수익·위치 없음) */
     vendor: function (e) {
@@ -729,7 +731,7 @@
   /* ---------- 손님용·업체용 문안 ---------- */
   var Text = {
     intro: function (shop, e) {
-      if (shop.villa && e) { var vd = villaFind(e.vName); if (vd) return "[" + villaLabel(vd) + "]\n" + shop.tagline + (vd.note ? " " + vd.note + "." : "") + "\n▶ 상세 안내: " + (vd.post ? "https://cafe.naver.com/freetourincebu/" + vd.post : shop.post); } // 고른 풀빌라의 카페 상세 글(없으면 통합버전)
+      if (shop.villa && e) { var vd = villaFind(e.vName); if (vd) return "[" + villaLabel(vd) + "]\n" + (vd.bf ? shop.tagline.replace("(조식 불포함)", "(조식 포함)") + " " + vd.bf + "." : shop.tagline) + (vd.note ? " " + vd.note + "." : "") + "\n▶ 상세 안내: " + (vd.post ? "https://cafe.naver.com/freetourincebu/" + vd.post : shop.post); } // 고른 풀빌라의 카페 상세 글(없으면 통합버전)
       return "[" + shop.name + "]\n" + shop.tagline + (shop.special ? "\n★ " + B + " 스페셜 혜택: " + shop.special : "") + (shop.post ? "\n▶ " + (shop.postLabel || "상세 안내") + ": " + shop.post : ""); },
     price: function (shop) {
       if (shop.rent) return Rent.price(shop);
@@ -1908,7 +1910,7 @@
       var vc = Stay.villa(), vd = vc.d, vw = Stay.villaWarns(), vt = st.vtab || "ask", vmap = vd.map ? "" : villaSavedMap(vd.name);
       h += '<div class="card" style="margin-top:10px"><h2>풀빌라 (공식 = 넷가+' + ST.villaDirectAdd + "달러, 손님가 = 넷가+수익)</h2>" +
         '<p class="note">★ 풀빌라·체크인·박수를 넣으면 아래 ①~④ 글이 만들어집니다. 더 포트는 총액의 50%가 예약금(잔금은 체크인 한 달 전까지), 다른 풀빌라는 1박치(1박 넷가 + 수익×박수)가 예약금입니다.</p>' +
-        sSelect(["villa", "idx"], "풀빌라 ★", ST.villas.map(function (x, i) { return [i, villaLabel(x) + (x.dep === "half" ? " · 예약금 50%" : "")]; })) +
+        sSelect(["villa", "idx"], "풀빌라 ★", ST.villas.map(function (x, i) { return [i, villaLabel(x) + (x.dep === "half" ? " · 예약금 50%" : ""), ST.villas.findIndex(function (y) { return y.name === x.name; })]; }).sort(function (a, b) { return a[2] - b[2] || a[0] - b[0]; }).map(function (o) { return [o[0], o[1]]; })) +
         '<div class="grid2" style="margin-top:10px">' + sInput(["villa", "checkin"], "체크인 날짜 ★", "date") + sInput(["villa", "nights"], "박수 ★", "number", ' min="1"') +
         sSelect(["villa", "profit"], "1박 수익(사장님이 고름)", (ST.villaProfits || [50, 40]).map(function (n) { return [n, n + "달러"]; })) + "<div></div>" +
         sSelect(["villa", "adults"], "성인", [["", "선택"]].concat(range(1, 40))) + sSelect(["villa", "kids"], "아동", [["", "선택"]].concat(range(0, 20))) +
