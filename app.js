@@ -170,13 +170,16 @@
   }
   function roundHead(l) { return (l.rd + 1) + "라운드" + (l.date ? " " + dateKo(l.date).replace(/^\d{4}년 /, "") : ""); }
   /* 보모 추가(라움스파 등 shop.sitter = [[분, 페소], ...]): e.sitter = "60분 · 100페소", e.sitterN = "1명" */
-  function sitterOpts(shop) { return (shop.sitter || []).map(function (x) { return x[0] + "분 · " + num(x[1]) + "페소"; }); }
+  /* 분이 0인 줄([[0, 700]])은 시간과 상관없이 보모 1명당 금액(암스테르담 영아 전담 — 12-31): e.sitter = "영아 전담 · 700페소" */
+  function sitterOpts(shop) { return (shop.sitter || []).map(function (x) { return (x[0] ? x[0] + "분" : "영아 전담") + " · " + num(x[1]) + "페소"; }); }
+  function sitterFlat(shop) { return !!shop.sitter && !shop.sitter[0][0]; }
+  function sitterMax(shop) { return sitterFlat(shop) ? 5 : 3; }
   function sitterOf(shop, e) {
     if (!shop.sitter || !e.sitter) return null;
-    var mn = parseInt(e.sitter, 10), row = shop.sitter.filter(function (x) { return x[0] === mn; })[0]; if (!row) return null;
+    var mn = parseInt(e.sitter, 10) || 0, row = shop.sitter.filter(function (x) { return x[0] === mn; })[0]; if (!row) return null;
     return { min: mn, amt: row[1], n: Math.max(1, parseInt(e.sitterN, 10) || 1) };
   }
-  function sitterStr(st) { return st ? "보모 " + st.min + "분 " + st.n + "명" : ""; }
+  function sitterStr(st) { return st ? "보모 " + (st.min ? st.min + "분 " : "") + st.n + "명" : ""; }
   function pickupTimeShop(shop) { return shop.cat === "마사지" || !!shop.pickupTime; } // 시간 칸 = 픽업 시간인 업체(마사지·에이스크랩)
   /* 업체 전달폼 인원 줄 — 사람 구분(성인·아동 등)만, 코스·상품 이름은 빼고(원장 261130-55·58). 상품 칸이 사람 구분이 아니면(위오션 입장권·로컬페이지 투어) 총 인원만 */
   var PAX_WHO = /^(성인|어른|대인|아동|아이|소아|어린이|유아|영아|청소년|중고생|학생|초등|현장주문)/;
@@ -813,6 +816,7 @@
         if (!rdAsk) { if (many) A("상품·인원", pv); else A("인원", shop.items.map(function (it) { return lab(it, e) + " " + (e.q[it.key] || "") + unitOf(it); }).join(" / ") + (pt2 ? " (총 " + pt2 + "명)" : ""), null, pv); }
         if (shop.paxText) A(shop.paxText, e.paxText);
         if (!shop.noAges) A("아동 만 나이", e.ages);
+        if (sitterFlat(shop)) A("보모 추가", sitterOf(shop, e) ? sitterStr(sitterOf(shop, e)).replace("보모 ", "") : "", "보모 추가(영아 전담, 필요하실 때만 — 1명당 " + num(shop.sitter[0][1]) + "페소)");
       }
       if (!noPick(shop, e)) { A("픽업 장소", e.pickup); if (pt) A("픽업 희망 시간", e.time); A("드랍 장소", e.drop); }
       A("요청 사항", e.note);
@@ -927,6 +931,7 @@
         case "flight": return shop.flightOpt ? e.option : ""; // 엘스파 웰컴·굿바이팩 항공편(PB-B-13)
         case "paxText": return e.paxText; // 공항 인원(PB-C-13)
         case "courses": return (shop.cat === "마사지" ? "총 " + r.pax + "명 → " : "") + Text.courses(e) + (r.sitter ? " / " + sitterStr(r.sitter) : "");
+        case "sitter": return r.sitter ? sitterStr(r.sitter).replace("보모 ", "") : ""; // 호핑 업체폼 '보모 추가' 줄(암스테르담 — 12-31), 없으면 줄이 빠진다
         case "onsite": return onsiteStr(r.net);
         case "pay": return pay;
         case "note": return e.note; // 짐 보관은 따로 한 줄(원장 261130-58)
@@ -941,7 +946,7 @@
       if (shopById(e.shopId).villa) return Villa.vendor(e); // 풀빌라: 입금 확인·완료와 같은 내용 + 사장님이 업체에 입금하는 금액만(원장 261130-40)
       var shop = shopById(e.shopId), f = D.forms[shop.form], r = Calc.entry(e);
       var sc = showContact(shop);
-      return f.title.replace("{shop}", shop.name) + "\n" + f.lines.filter(function (l) { return (sc || (l[1] !== "contact" && l[1] !== "phone")) && !(noPick(shop, e) && /^(pickup|drop)/.test(l[1])) && !(l[1] === "pickInc" && !shop.pickupCheck) && !((l[1] === "ages" || l[1] === "flight" || l[1] === "paxText") && !Text.vendorValue(l[1], e, r)) && !(l[1] === "luggage" && shop.noPickup && !e.luggage); }).map(function (l) { return l[0].replace(sc ? "" : " & 연락처", "") + ": " + Text.vendorValue(l[1], e, r); }).join("\n");
+      return f.title.replace("{shop}", shop.name) + "\n" + f.lines.filter(function (l) { return (sc || (l[1] !== "contact" && l[1] !== "phone")) && !(noPick(shop, e) && /^(pickup|drop)/.test(l[1])) && !(l[1] === "pickInc" && !shop.pickupCheck) && !((l[1] === "ages" || l[1] === "flight" || l[1] === "paxText" || l[1] === "sitter") && !Text.vendorValue(l[1], e, r)) && !(l[1] === "luggage" && shop.noPickup && !e.luggage); }).map(function (l) { return l[0].replace(sc ? "" : " & 연락처", "") + ": " + Text.vendorValue(l[1], e, r); }).join("\n");
     }
   };
 
@@ -1608,7 +1613,9 @@
       targets.forEach(function (e) {
         var shop = shopById(e.shopId);
         if (shop.rounds && /^\s*\d+\s*라운드/.test(k)) { hits += parseRound(shop, e, Math.max(0, parseInt(k, 10) - 1), v); return; } // 골프 'N라운드: 날짜 / 골프장 / 인원 / 티업'(원장 261125-70)
-        if (/보모|시터/.test(k)) { if (!shop.sitter) return; var sm = /(\d{2,3})\s*분/.exec(v), sn = /(\d+)\s*명/.exec(v), so = sm ? sitterOpts(shop).filter(function (o) { return parseInt(o, 10) === +sm[1]; })[0] : null; if (so) { e.sitter = so; e.sitterN = (sn ? Math.min(3, Math.max(1, +sn[1])) : 1) + "명"; hits++; } }
+        if (/보모|시터/.test(k)) { if (!shop.sitter) return;
+          if (sitterFlat(shop)) { var fn = /(\d+)\s*명/.exec(v) || /^(\d)$/.exec(v); if (/없|불필요|필요\s*없|안\s*함|아니/.test(v) || (fn && !+fn[1])) return; e.sitter = sitterOpts(shop)[0]; e.sitterN = (fn ? Math.min(sitterMax(shop), +fn[1]) : 1) + "명"; hits++; return; }
+          var sm = /(\d{2,3})\s*분/.exec(v), sn = /(\d+)\s*명/.exec(v), so = sm ? sitterOpts(shop).filter(function (o) { return parseInt(o, 10) === +sm[1]; })[0] : null; if (so) { e.sitter = so; e.sitterN = (sn ? Math.min(3, Math.max(1, +sn[1])) : 1) + "명"; hits++; } }
         else if (shop.form === "airport" && /출발/.test(k)) { var dd = parseDate(v); if (dd) { e.depDate = dd; hits++; } } // 한국 출발 날짜를 도착 날짜로 읽지 않게(원장 261225-125)
         else if (shop.form === "airport" && /도착/.test(k) && !/항공|편명/.test(k)) { var ad = parseDate(v), at = /(?:(?:오전|오후|새벽|밤|저녁|자정)\s*)?\d{1,2}(?::\d{2}|\s*시(?:\s*\d{1,2}\s*분|\s*반)?)/.exec(v); if (ad) { e.date = ad; hits++; } if (at) { var am = airMin(at[0]); e.time = am == null ? at[0] : hhmm(am); hits++; } }
         else if (/날짜|일정/.test(k)) { var d = parseDate(v); if (d) { e.date = d; hits++; } }
@@ -1820,7 +1827,7 @@
         '<div style="margin:10px 0">' + menuPick(s, e, i) + (s.items.length > 5 ? s.items.filter(function (it) { return e.q[it.key] > 0; }) : s.items).map(function (it) {
           return '<div class="qty" data-key="q_' + s.id + "_" + it.key + '"><span>' + esc(lab(it, e)) + "<small>" + priceStr(it.sp) + '</small></span><select data-e="' + i + '" data-q="' + it.key + '">' + nums.map(function (x) { return "<option" + (x === Number(e.q[it.key] || 0) ? " selected" : "") + ">" + x + "</option>"; }).join("") + "</select></div>";
         }).join("") + "</div>") +
-        (s.sitter ? '<div class="grid2" style="margin-bottom:10px">' + field(e, i, "sitter", "보모 추가(아이 돌봄, 현장결제)", "", sitterOpts(s)) + field(e, i, "sitterN", "보모 인원", "", ["1명", "2명", "3명"]) + "</div>" : "") +
+        (s.sitter ? '<div class="grid2" style="margin-bottom:10px">' + field(e, i, "sitter", "보모 추가(" + (sitterFlat(s) ? "영아 전담, 1명당" : "아이 돌봄") + ", " + (s.prepayOnsite ? "사전입금에 포함" : "현장결제") + ")", "", sitterOpts(s)) + field(e, i, "sitterN", "보모 인원", "", ["1명", "2명", "3명", "4명", "5명"].slice(0, sitterMax(s))) + "</div>" : "") +
         '<div class="grid2">' + (noAge ? "" : field(e, i, "ages", "아동 만 나이")) + (s.pickupCheck ? field(e, i, "pickInc", "픽업·드랍(한국분 가능할 때만)", "", ["포함", "불포함"]) : "") + (noPick(s, e) ? "" : field(e, i, "pickup", "픽업 장소") + (pt ? field(e, i, "time", "픽업 시간") : "") + field(e, i, "drop", "드랍 장소") + field(e, i, "luggage", "짐 보관", "", ["유", "무"])) + (s.optionLabel ? field(e, i, "option", s.optionLabel) : "") + (s.paxText ? field(e, i, "paxText", s.paxText) : "") + "</div>" +
         (s.form === "clubcebu" || s.form === "lokal" ? '<div style="margin-top:10px"><label>예약자 전원 영문이름·생년월일' + (s.form === "clubcebu" ? "·성별" : "") + '</label><textarea data-e="' + i + '" data-k="roster" style="min-height:70px">' + esc(e.roster) + "</textarea></div>" : "") +
         '<div style="margin-top:10px"><label>특이사항(직접 입력)</label><textarea data-e="' + i + '" data-k="note" style="min-height:60px">' + esc(e.note) + "</textarea></div>" +
